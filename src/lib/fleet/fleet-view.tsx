@@ -32,9 +32,10 @@ import { depotLabel } from "@/lib/auth/active-org";
 import { locTag, scopeChips, type ScopeChip } from "@/lib/locations/scope-chips";
 import { VehicleCard } from "@/components/fleet/vehicle-card";
 import type { FleetCard } from "@/components/fleet/fleet-search-list";
-import { t, tFormat, resolveLocale, type Locale } from "@/lib/i18n/messages";
-import { getFxDuesByVehicle } from "@/lib/inspection/extinguisher-query";
-import { fxDaysLeft, fxTone, formatDueMonth } from "@/lib/inspection/extinguisher";
+import { t, resolveLocale, type Locale } from "@/lib/i18n/messages";
+import { getHuDuesByVehicle, getRoundStateByVehicle, type RoundState } from "@/lib/inspection/extinguisher-query";
+import { liftsToTop, vehicleIssues } from "@/lib/fleet/attention";
+import { issuesPill } from "@/lib/fleet/attention-text";
 import { comparePlates, liftServiceOverdue } from "@/lib/fleet/sort";
 import { hasServiceBase } from "@/lib/maintenance/calc";
 import {
@@ -289,7 +290,7 @@ export const loadFleetRoster = cache(async (session: SessionContext): Promise<Fl
   void companyOrgIdsOf(organization);
   // «Сегодня» — в поясе фирмы до волны: от него зависят отсутствия ответственных.
   const today = todayIn(organization.timezone);
-  const [{ data: vehicles }, { data: healthRows }, { data: employees }, { data: archivedRows }, { data: tourRows }, fxDues, away] =
+  const [{ data: vehicles }, { data: healthRows }, { data: employees }, { data: archivedRows }, { data: tourRows }, rounds, huDues, away] =
     await Promise.all([
       vehiclesQuery,
       supabase.from("vehicle_health").select("*").in("organization_id", orgIds),
@@ -319,24 +320,21 @@ export const loadFleetRoster = cache(async (session: SessionContext): Promise<Fl
         .in("organization_id", orgIds)
         .eq("is_active", true),
       // Огнетушители (211) — метка на строке; не прочитали — без метки, список не падает.
-      getFxDuesByVehicle(orgIds).catch(() => new Map<string, string>()),
+      getRoundStateByVehicle(orgIds).catch((): RoundState => ({ fx: new Map(), missing: new Map() })),
+      // Срок TÜV (10.12) — тоже метка; не прочитали — без метки.
+      getHuDuesByVehicle(orgIds).catch(() => new Map<string, string>()),
       // Ответственный в отпуске или на больничном (05.10): машина «Свободна», но за ним.
       loadDriversAway(session, today),
     ]);
-  const fxWarnOf = (vehicleId: string): { tone: "yellow" | "red"; text: string } | null => {
-    const due = fxDues.get(vehicleId);
-    if (!due) return null;
-    const tone = fxTone(due, today);
-    if (tone === "ok") return null;
-    const left = fxDaysLeft(due, today);
-    return {
-      tone,
-      text:
-        left < 0
-          ? tFormat(locale, "fxBannerExpired", { month: formatDueMonth(due) })
-          : tFormat(locale, "fxBannerSoon", { month: formatDueMonth(due), days: String(left) }),
-    };
-  };
+  // На что обратить внимание (10.12): нехватка вещей по последнему обходу, сроки
+  // огнетушителя и TÜV — одна метка на машину.
+  const issuesOf = (vehicleId: string) =>
+    vehicleIssues({
+      missing: rounds.missing.get(vehicleId)?.items,
+      fxDue: rounds.fx.get(vehicleId),
+      huDue: huDues.get(vehicleId),
+      today,
+    });
   const archived = ((archivedRows as ArchivedVehicleRow[] | null) ?? []).map((a) =>
     all ? { ...a, href: hrefOf(a.organization_id, a.id), locationLabel: locationOf(a.organization_id) } : a,
   );
@@ -407,16 +405,13 @@ export const loadFleetRoster = cache(async (session: SessionContext): Promise<Fl
   // пометку — `serviceOverdueBesideStage` в `VehicleCard`). Иначе про её ТО никто
   // не узнал бы до конца ремонта.
   // Просроченный огнетушитель — туда же (владелец 30.11): красная метка «Огнетушитель
-  // просрочен» в середине парка терялась так же, как сервисная. «Скоро» не поднимаем.
-  const fxExpired = (vehicleId: string) => {
-    const due = fxDues.get(vehicleId);
-    return due ? fxDaysLeft(due, today) < 0 : false;
-  };
+  // просрочен» в середине парка терялась так же, как сервисная. С 10.12 — и нехватка
+  // огнетушителя, сетки или папки водителя, и истёкший TÜV (`liftsToTop`). «Скоро» не поднимаем.
   const listVehicles = liftServiceOverdue(
     allVehicles,
     (v) =>
       isServiceOverdue(healthMap.get(v.id)?.health_status ?? "green", hasServiceBase(v.last_service_odometer)) ||
-      fxExpired(v.id),
+      liftsToTop(issuesOf(v.id)),
   );
   const cards: FleetRosterCard[] = listVehicles.map((v) => ({
     key: v.id,
@@ -440,7 +435,7 @@ export const loadFleetRoster = cache(async (session: SessionContext): Promise<Fl
         driverName={driverNameOf(v) || null}
         driverPhotoUrl={driverPhotoOf(v)}
         locale={locale}
-        fxWarn={fxWarnOf(v.id)}
+        attention={issuesPill(locale, issuesOf(v.id))}
         driverAwayText={awayTextOf(v)}
         href={hrefOf(v.organization_id, v.id)}
         locationLabel={locationOf(v.organization_id) || undefined}

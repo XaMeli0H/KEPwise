@@ -3,6 +3,7 @@
 // complaints/fuel. Each underlying query is RLS-scoped, so users only see
 // signals from modules they can access.
 import { fxTone } from "@/lib/inspection/extinguisher";
+import { EQUIPMENT_LABEL_KEY, missingKey } from "@/lib/fleet/attention";
 import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
 import { applicableItems, requiredItems } from "@/lib/personnel/onboarding-config";
@@ -95,6 +96,8 @@ export type ReminderParam =
   | string
   | number
   | { key: string; params?: Record<string, string | number> }
+  // Список ключей словаря через запятую («огнетушитель, сетка» — 10.12).
+  | { keys: string[] }
   // Месяц «YYYY-MM» — название месяца на языке зрителя (reminderTitle/reminderDetail).
   | { month: string }
   // Слово, согласованное с числом, на языке зрителя: формы «one:Tag;other:Tage» в `formsKey`.
@@ -1496,6 +1499,24 @@ export const getReminders = cache(
       });
       continue;
     }
+    // Техосмотр (10.12) — как огнетушитель: за месяц жёлтым, за неделю и после
+    // истечения красным (`fxTone`). Прочие документы — прежнее окно 60 дней.
+    if (d.doc_type === "tuv_hu" && d.expires_on) {
+      const tone = fxTone(d.expires_on, today);
+      if (tone === "ok") continue;
+      out.push({
+        key: `vdoc-${d.id}`,
+        category: "document",
+        title: fleetById.get(d.vehicle_id) ?? "",
+        detail: "",
+        detailKey: VDOC_NAME_KEY[d.doc_type] ?? "otherDoc",
+        detailDate: d.expires_on,
+        href: `/fleet/${d.vehicle_id}`,
+        severity: tone === "red" ? "red" : "yellow",
+        actionRequired: true,
+      });
+      continue;
+    }
     if (d.expires_on && d.expires_on <= docSoonCutoff) {
       const expired = d.expires_on < today;
       out.push({
@@ -1689,6 +1710,23 @@ export const getReminders = cache(
       actionRequired: tone === "red",
       // Без daysUntil: у категории «inspection» он переключает подпись на «Обход ·
       // через N дн.», и строка огнетушителя читалась бы вторым обходом той же машины.
+    });
+  }
+  // 8b. Нет в машине (10.12): огнетушитель, сетка, папка водителя не отмечены в
+  // последнем обходе. Ключ — машина + набор + начало серии: скрытая строка не
+  // всплывает на каждом новом обходе с той же нехваткой, а новая нехватка — всплывает.
+  for (const r of inspections) {
+    if (!r.missing) continue;
+    out.push({
+      key: missingKey(r.vehicleId, r.missing),
+      category: "inspection",
+      title: vehicleTitle(r.plateNumber, r.make, r.model),
+      detail: "",
+      detailKey: "attnMissing",
+      detailParams: { items: { keys: r.missing.items.map((k) => EQUIPMENT_LABEL_KEY[k]) } },
+      href: `/inspection/${r.vehicleId}`,
+      severity: "red",
+      actionRequired: true,
     });
   }
 

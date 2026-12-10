@@ -38,8 +38,8 @@ const LOADERS = [
 const ALLOW: { file: string; fn: string; reason: string }[] = [
   {
     file: "src/lib/inspection/extinguisher-query.ts",
-    fn: "getVehicleFxDue",
-    reason: "срок огнетушителя ОДНОЙ машины для её карточки (/fleet/<id>) — карточка открывается только в депо машины, общий режим её не рисует",
+    fn: "getVehicleRoundState",
+    reason: "срок огнетушителя и нехватка вещей ОДНОЙ машины для её карточки (/fleet/<id>) — карточка открывается только в депо машины, общий режим её не рисует",
   },
   {
     file: "src/lib/personnel/onboarding-query.ts",

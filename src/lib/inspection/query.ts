@@ -11,6 +11,7 @@ import type { VehicleInspection } from "@/types/database";
 import { isInspectionDue, nextInspectionDue, INSPECTION_INTERVAL_MONTHS, latestRoundByVehicle } from "./calc";
 import { vehiclesWithReadingThisMonth } from "./odometer";
 import { currentFxDueByVehicle, type FxRound } from "./extinguisher";
+import { missingByVehicle, type MissingState, type RoundRow } from "@/lib/fleet/attention";
 
 /**
  * Запись истории обходов. Два человека, и это разные роли: `authorName` внёс
@@ -41,6 +42,8 @@ export type InspectionRow = {
   mileageThisMonth: boolean;
   /** Огнетушитель: «Nächste Prüfung» (конец месяца) по последнему живому обходу; null — нет срока (211). */
   fxDue: string | null;
+  /** Нехватка огнетушителя, сетки, папки водителя по последнему обходу (10.12); null — всё на месте или обходов не было. */
+  missing: MissingState | null;
 };
 
 function daysBetween(from: string, to: string): number {
@@ -71,7 +74,7 @@ export async function getInspectionOverview(orgId: string, tz?: string | null): 
           .from("vehicle_inspections")
           // `origin` — перенос срока огнетушителя из связанной фирмы (237): срок из него
           // читается, «последним обходом» он не считается (latestRoundByVehicle).
-          .select("vehicle_id, inspected_on, condition, odometer, equipment, fire_extinguisher_due, origin")
+          .select("id, vehicle_id, inspected_on, condition, odometer, equipment, fire_extinguisher_due, origin")
           .eq("organization_id", orgId)
           .is("voided_at", null)
           .order("inspected_on", { ascending: false })
@@ -101,6 +104,7 @@ export async function getInspectionOverview(orgId: string, tz?: string | null): 
   const latest = latestRoundByVehicle(inspections ?? []);
   const nameById = new Map((employees ?? []).map((e) => [e.id, e.full_name]));
   const fxDueByVehicle = currentFxDueByVehicle((inspections ?? []) as FxRound[]);
+  const missingOf = missingByVehicle((inspections ?? []) as RoundRow[]);
 
   return (vehicles ?? []).map((v) => {
     const l = latest.get(v.id) ?? null;
@@ -121,6 +125,7 @@ export async function getInspectionOverview(orgId: string, tz?: string | null): 
       // Не смогли прочитать показания — не красим парк в «нет пробега» (L9).
       mileageThisMonth: withMileage ? withMileage.has(v.id) : true,
       fxDue: fxDueByVehicle.get(v.id) ?? null,
+      missing: missingOf.get(v.id) ?? null,
     };
   });
 }

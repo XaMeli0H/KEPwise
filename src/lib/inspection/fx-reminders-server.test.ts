@@ -78,3 +78,23 @@ describe("адресаты push — два ответственных за ав�
     expect(fxDoneKeys([{ key: "fx:v1", status: outcome.status }]).has("fx:v1")).toBe(false);
   });
 });
+
+describe("техосмотр (HU/TÜV) в той же рассылке (10.12)", () => {
+  it("ключ журнала свой — не сталкивается с огнетушителем той же машины и даты", async () => {
+    const { duePushKey } = await import("./fx-reminders-server");
+    expect(duePushKey("fx", "v1", "2026-12-31", 30)).toBe("fx:v1:2026-12-31:30");
+    expect(duePushKey("hu", "v1", "2026-12-31", 30)).toBe("hu:v1:2026-12-31:30");
+  });
+
+  it("одна машина — текст про техосмотр, тап ведёт в карточку машины", () => {
+    const p = pushPayload("ru", org, [{ ...item("v1"), due: "2026-12-31", daysLeft: 21 }], "hu");
+    expect(p.body).toContain("B-KW 1");
+    expect(p.body).toContain("HU/TÜV");
+    expect(p.url).toBe(`/locations/open?org=dep-S&to=${encodeURIComponent("/fleet/v1")}`);
+  });
+
+  it("истёкший — отдельный текст", () => {
+    const p = pushPayload("ru", org, [{ ...item("v1"), step: "expired" as never, daysLeft: -2 }], "hu");
+    expect(p.body).toContain("истёк");
+  });
+});

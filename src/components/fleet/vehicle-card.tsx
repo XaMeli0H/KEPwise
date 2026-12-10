@@ -20,7 +20,7 @@ export function VehicleCard({
   driverName,
   driverPhotoUrl,
   locale,
-  fxWarn = null,
+  attention = null,
   driverAwayText = null,
   href,
   locationLabel,
@@ -31,7 +31,8 @@ export function VehicleCard({
   driverPhotoUrl?: string | null;
   locale: Locale;
   /** Огнетушитель (211): жёлтая за месяц, красная за неделю — метка на строке парка. */
-  fxWarn?: { tone: "yellow" | "red"; text: string } | null;
+  /** На что обратить внимание (10.12): одна метка — худшее и «+N» (`issuesPill`). */
+  attention?: { tone: "yellow" | "red"; text: string; more: string | null; title: string } | null;
   /** Ответственный сегодня в отпуске/отсутствует (05.10): машина свободна, но за ним. Готовая подпись. */
   driverAwayText?: string | null;
   /**
@@ -136,13 +137,15 @@ export function VehicleCard({
         )}
       </div>
 
-      {fxWarn && (
+      {attention && (
         <p
-          className={`mt-2 inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${
-            fxWarn.tone === "red" ? "bg-danger/15 text-danger" : "bg-warning/15 text-warning"
+          title={attention.title}
+          className={`mt-2 flex w-fit max-w-full items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${
+            attention.tone === "red" ? "bg-danger/15 text-danger" : "bg-warning/15 text-warning"
           }`}
         >
-          {fxWarn.text}
+          <span className="min-w-0 truncate">{attention.text}</span>
+          {attention.more && <span className="shrink-0 font-semibold">{attention.more}</span>}
         </p>
       )}
 

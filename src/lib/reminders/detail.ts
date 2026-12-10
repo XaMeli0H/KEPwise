@@ -26,7 +26,13 @@ function resolveParams(
     out[name] =
       typeof value !== "object"
         ? value
-        : "month" in value
+        : "keys" in value
+          ? // Перечень посреди фразы — со строчной (кроме немецкого): «нет в машине: огнетушитель, …».
+            value.keys
+              .map((k) => t(locale, k))
+              .map((s) => (locale === "de" ? s : s.charAt(0).toLocaleLowerCase(locale) + s.slice(1)))
+              .join(", ")
+          : "month" in value
           ? monthLabel(value.month.slice(0, 7), locale)
           : "plural" in value
             ? pluralWord(t(locale, value.formsKey), value.plural, locale)

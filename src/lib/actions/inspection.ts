@@ -2,6 +2,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { ActionError } from "@/lib/actions/action-error";
 import { createClient } from "@/lib/supabase/server";
 import { canEditModule, getSessionContext, hasOrgContext, refuseEdit } from "@/lib/auth/session";
@@ -16,6 +17,7 @@ import { addDays } from "@/lib/fuel-audit/period";
 import { todayIn } from "@/lib/i18n/datetime";
 import type { InspectionEquipmentKey } from "@/types/database";
 import { trackAction } from "@/lib/activity/track-server";
+import { pushMissingAfterInspection } from "@/lib/inspection/missing-push-server";
 
 /**
  * Запас в сутки вокруг показания при выборе половин счёта для пересчёта находок.
@@ -148,12 +150,19 @@ export async function addInspection(input: {
     });
   }
 
+  // Нет огнетушителя, сетки или папки водителя — один push ответственному за парк (10.12).
+  // После ответа: человек у машины не ждёт рассылки.
+  if (inserted?.id) {
+    const inspectionId = inserted.id;
+    after(() => pushMissingAfterInspection(orgId, input.vehicleId, inspectionId));
+  }
+
   await trackAction(session, "addInspection", "ok");
   // `layout`, а не одна страница: показание видно и в списке обходов («нет пробега за
   // этот месяц»), и в карточке машины — обе должны обновиться.
   revalidatePath("/inspection", "layout");
   revalidatePath(`/fleet/${input.vehicleId}`);
-  // Список парка — ради метки огнетушителя на строке машины (211).
+  // Список парка — ради метки огнетушителя и «нет в машине» на строке машины (211, 10.12).
   revalidatePath("/fleet");
   revalidatePath("/reminders");
   // Расход и аудит считаются от этой точки: без сброса кеша «Аналитика» показывала бы

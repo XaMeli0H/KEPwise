@@ -74,8 +74,10 @@ import type { InsurancePolicy, Vehicle, VehicleDocument, VehicleHealth } from "@
 import { resolveVehicleStage, STAGE_LABEL_KEY } from "@/lib/fleet/stage";
 import { fineBucket } from "@/lib/incidents/fine-status";
 import { getServicePlanItems, getVehicleServicePoints } from "@/lib/workshop/plan-query";
-import { getVehicleFxDue } from "@/lib/inspection/extinguisher-query";
-import { fxDaysLeft, fxTone, formatDueMonth } from "@/lib/inspection/extinguisher";
+import { getVehicleRoundState } from "@/lib/inspection/extinguisher-query";
+import { vehicleIssues, worstTone } from "@/lib/fleet/attention";
+import { issueText } from "@/lib/fleet/attention-text";
+import { huDueMap } from "@/lib/inspection/extinguisher-query";
 import { recordInOtherDepot } from "@/lib/locations/record-elsewhere";
 import { RecordElsewhere } from "@/components/locations/record-elsewhere";
 
@@ -171,7 +173,7 @@ export default async function VehicleDetailPage({
     rights,
     openRepairs,
     repairStock,
-    fxDue,
+    roundState,
     transferOptions,
     pastHistory,
     dfzData,
@@ -248,7 +250,7 @@ export default async function VehicleDetailPage({
     // «Работа уже сделана» (мастерская фирмы на правку): её режиму нужны запчасти со склада.
     sp.repair === "1" ? workshopRights.then((r) => (r.edit ? getStockOverview(r.companyId) : null)) : Promise.resolve(null),
     // Огнетушитель (211): срок — из обходов; мастер без права на них получит null.
-    getVehicleFxDue(orgId, id).catch(() => null),
+    getVehicleRoundState(orgId, id).catch(() => ({ fxDue: null, missing: null })),
     // Куда можно передать (связанные фирмы): сбой чтения не должен ронять карточку —
     // пункта «Передать в фирму…» просто не будет.
     canEditFleetRight ? transferTargets("vehicle").catch(() => []) : Promise.resolve([]),
@@ -366,6 +368,13 @@ export default async function VehicleDetailPage({
 
   // Пояс фирмы, не UTC: с полуночи до двух ночи по Берлину UTC — это вчера.
   const today = todayIn(session.organization.timezone);
+  // На что обратить внимание (10.12): одним списком для блока вверху карточки.
+  const issues = vehicleIssues({
+    missing: roundState.missing?.items,
+    fxDue: roundState.fxDue,
+    huDue: huDueMap((vehicleDocs as VehicleDocument[] | null) ?? []).get(id),
+    today,
+  });
   const coverage = coverageForVehicle(
     ((policyRows as InsurancePolicy[] | null) ?? []).map((p) => ({ ...p })),
     id,
@@ -620,30 +629,40 @@ export default async function VehicleDetailPage({
         <MoveToLocation kind="vehicle" id={id} name={vehicle.plate_number} currentId={session.organization!.id} locations={session.depots} basePath={`/fleet/${id}`} />
       )}
 
-      {/* Огнетушитель (211): за месяц — жёлтым, за неделю и после — красным. Ведёт
-          на обход: новый срок с наклейки вносят там. */}
-      {fxDue && !v.is_archived && fxTone(fxDue, today) !== "ok" && (() => {
-        const left = fxDaysLeft(fxDue, today);
-        const red = fxTone(fxDue, today) === "red";
-        const text =
-          left < 0
-            ? tFormat(locale, "fxBannerExpired", { month: formatDueMonth(fxDue) })
-            : tFormat(locale, "fxBannerSoon", { month: formatDueMonth(fxDue), days: String(left) });
-        const cls = `mb-3 flex items-center gap-2 rounded-2xl border p-3 text-sm font-medium ${
-          red ? "border-danger/45 bg-danger/12 text-danger" : "border-warning/45 bg-warning/12 text-warning"
-        }`;
+      {/* На что обратить внимание (10.12): нехватка огнетушителя, сетки, папки водителя
+          по последнему обходу, срок огнетушителя (211) и срок TÜV — ОДИН блок, по строке
+          на беспокойство, цвет — по худшему. Вещи и огнетушитель ведут на обход, TÜV —
+          к документам машины. */}
+      {!v.is_archived && issues.length > 0 && (() => {
+        const red = worstTone(issues) === "red";
         const canOpenRound = isAdmin(session) || hasModuleAccess(session, "inspection") || hasModuleAccess(session, "fleet");
-        return canOpenRound ? (
-          <Link href={`/inspection/${id}`} className={cls}>
-            <AppIcon name="warn" className="size-4 shrink-0" />
-            <span className="min-w-0 flex-1">{text}</span>
-            <AppIcon name="chevron" className="size-4 shrink-0 -rotate-90" />
-          </Link>
-        ) : (
-          <p className={cls}>
-            <AppIcon name="warn" className="size-4 shrink-0" />
-            <span className="min-w-0 flex-1">{text}</span>
-          </p>
+        return (
+          <div
+            className={`mb-3 divide-y rounded-2xl border text-sm font-medium ${
+              red ? "divide-danger/20 border-danger/45 bg-danger/12" : "divide-warning/20 border-warning/45 bg-warning/12"
+            }`}
+          >
+            {issues.map((issue) => {
+              const cls = `flex items-center gap-2 px-3 py-2.5 ${issue.tone === "red" ? "text-danger" : "text-warning"}`;
+              const href = issue.kind === "hu" ? "#veh-docs" : canOpenRound ? `/inspection/${id}` : null;
+              const body = (
+                <>
+                  <AppIcon name="warn" className="size-4 shrink-0" />
+                  <span className="min-w-0 flex-1">{issueText(locale, issue)}</span>
+                  {href && <AppIcon name="chevron" className="size-4 shrink-0 -rotate-90" />}
+                </>
+              );
+              return href ? (
+                <Link key={issue.kind} href={href} className={cls}>
+                  {body}
+                </Link>
+              ) : (
+                <p key={issue.kind} className={cls}>
+                  {body}
+                </p>
+              );
+            })}
+          </div>
         );
       })()}
 

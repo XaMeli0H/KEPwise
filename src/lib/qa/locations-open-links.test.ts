@@ -122,6 +122,7 @@ describe("/locations/open — только обычной ссылкой", () =>
     "src/lib/tours/flex-norm-link.ts": ["src/components/fuel-audit/finding-list.tsx"],
     // Push огнетушителя: адрес уходит в уведомление, тап открывает его sw.js полным переходом.
     "src/lib/inspection/fx-reminders-server.ts": ["push"],
+    "src/lib/inspection/missing-push-server.ts": ["push"],
   };
   const HELPER = "src/lib/auth/scope.ts";
 

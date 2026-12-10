@@ -28,7 +28,8 @@ function fakeQuery(table: string) {
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ from: (t: string) => fakeQuery(t) }) }));
 const fxCalls: unknown[] = [];
 vi.mock("@/lib/inspection/extinguisher-query", () => ({
-  getFxDuesByVehicle: async (ids: unknown) => (fxCalls.push(ids), new Map()),
+  getRoundStateByVehicle: async (ids: unknown) => (fxCalls.push(ids), { fx: new Map(), missing: new Map() }),
+  getHuDuesByVehicle: async () => new Map(),
 }));
 vi.mock("@/lib/personnel/sick-notes-server", () => ({ employeePhotoHrefs: async () => new Map(), companyOrgIdsOf: async () => [] }));
 /** Ответственные в отпуске или на больничном: id сотрудника → отсутствие. Пусто — все на месте. */

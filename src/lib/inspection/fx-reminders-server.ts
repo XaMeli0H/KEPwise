@@ -7,17 +7,21 @@
 // читать автопарк, иначе владелец локации (`responsibleCanRead`, как в visibleReminders).
 // Иначе push пришёл бы человеку, у которого в ленте этой строки нет.
 // Повторы держит `reminder_push_sends`: «занять → отправить → записать исход».
+//
+// Техосмотр (HU/TÜV, 10.12) идёт тем же путём и с теми же порогами: срок —
+// действующий документ `tuv_hu` машины (`huDueMap`), ключи `hu:…`, тап — карточка машины.
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { billingAccessLevel } from "@/lib/billing/access";
 import { sendPushToUsers } from "@/lib/push/send-server";
-import { todayIn } from "@/lib/i18n/datetime";
+import { formatDate, todayIn } from "@/lib/i18n/datetime";
 import { resolveLocale, tFormat, type Locale } from "@/lib/i18n/messages";
 import { readAll } from "@/lib/supabase/paged";
 import { responsibleCanRead, type RoutingMember } from "@/lib/reminders/query";
 import { resolveResponsibles } from "@/lib/responsibilities/resolve";
 import { locationsOpenHref } from "@/lib/auth/scope";
 import type { Subscription } from "@/types/database";
+import { huDueMap } from "./extinguisher-query";
 import {
   currentFxDueByVehicle,
   formatDueMonth,
@@ -31,7 +35,7 @@ import {
 /** Метка прогона в «Здоровье». */
 export const FX_REMINDERS_CRON_JOB = "fleet-fx-reminders";
 
-const CLAIM_STALE_MS = 60 * 60 * 1000;
+export const CLAIM_STALE_MS = 60 * 60 * 1000;
 
 export type FxRunStats = {
   locations: number;
@@ -42,6 +46,15 @@ export type FxRunStats = {
   failedLocations: number;
 };
 
+/** Вид срока: огнетушитель или техосмотр. */
+export type DueKind = "fx" | "hu";
+
+/** Ключ журнала push: у огнетушителя — прежний `fx:…`, у техосмотра — `hu:…`. */
+export function duePushKey(kind: DueKind, vehicleId: string, due: string, step: FxPushStep): string {
+  return kind === "fx" ? fxPushKey(vehicleId, due, step) : `hu:${vehicleId}:${due}:${step}`;
+}
+
+type DueVehicle = { id: string; plate: string; due: string };
 type Item = { key: string; vehicleId: string; plate: string; due: string; step: FxPushStep; daysLeft: number };
 
 /** Час рассылки — 07 по Берлину, КАЖДЫЙ день: порог «1 день» в субботу не должен пропасть. */
@@ -56,7 +69,7 @@ export async function runFxReminders(now: Date = new Date()): Promise<FxRunStats
   const admin = createAdminClient();
   const stats: FxRunStats = { locations: 0, planned: 0, sent: 0, undelivered: 0, suppressed: 0, failedLocations: 0 };
 
-  // Машины, у которых срок хоть раз записан, — дальше читаем обходы только их.
+  // Машины, у которых срок огнетушителя хоть раз записан, — дальше читаем обходы только их.
   const withDue = await readAll<{ vehicle_id: string }>((from, to) =>
     admin
       .from("vehicle_inspections")
@@ -67,25 +80,42 @@ export async function runFxReminders(now: Date = new Date()): Promise<FxRunStats
       .range(from, to) as never,
   );
   if (withDue.error) throw new Error(withDue.error.message);
-  const vehicleIds = [...new Set(withDue.data.map((r) => r.vehicle_id))];
+  // Документы техосмотра со сроком — все: продление вытесняет старый (`huDueMap`).
+  const huDocs = await readAll<{ vehicle_id: string | null; doc_type: string; expires_on: string | null }>((from, to) =>
+    admin
+      .from("vehicle_documents")
+      .select("id, vehicle_id, doc_type, expires_on")
+      .eq("doc_type", "tuv_hu")
+      .not("expires_on", "is", null)
+      .order("id")
+      .range(from, to) as never,
+  );
+  if (huDocs.error) throw new Error(huDocs.error.message);
+  const huDues = huDueMap(huDocs.data);
+
+  const vehicleIds = [...new Set([...withDue.data.map((r) => r.vehicle_id), ...huDues.keys()])];
   if (vehicleIds.length === 0) return stats;
+  const fxIds = new Set(withDue.data.map((r) => r.vehicle_id));
 
   const rounds: FxRound[] = [];
   const vehicles: { id: string; organization_id: string; plate_number: string; is_archived: boolean }[] = [];
   for (let i = 0; i < vehicleIds.length; i += 200) {
     const chunk = vehicleIds.slice(i, i + 200);
+    const fxChunk = chunk.filter((id) => fxIds.has(id));
     const [r, v] = await Promise.all([
-      readAll<FxRound>((from, to) =>
-        admin
-          .from("vehicle_inspections")
-          .select("vehicle_id, equipment, fire_extinguisher_due")
-          .in("vehicle_id", chunk)
-          .is("voided_at", null)
-          .order("inspected_on", { ascending: false })
-          .order("created_at", { ascending: false })
-          .order("id")
-          .range(from, to) as never,
-      ),
+      fxChunk.length
+        ? readAll<FxRound>((from, to) =>
+            admin
+              .from("vehicle_inspections")
+              .select("vehicle_id, equipment, fire_extinguisher_due")
+              .in("vehicle_id", fxChunk)
+              .is("voided_at", null)
+              .order("inspected_on", { ascending: false })
+              .order("created_at", { ascending: false })
+              .order("id")
+              .range(from, to) as never,
+          )
+        : Promise.resolve({ data: [] as FxRound[], error: null }),
       admin.from("vehicles").select("id, organization_id, plate_number, is_archived").in("id", chunk),
     ]);
     if (r.error) throw new Error(r.error.message);
@@ -94,16 +124,19 @@ export async function runFxReminders(now: Date = new Date()): Promise<FxRunStats
     rounds.push(...r.data);
     vehicles.push(...((v.data ?? []) as typeof vehicles));
   }
-  const dues = currentFxDueByVehicle(rounds);
+  const fxDues = currentFxDueByVehicle(rounds);
 
   // По локациям: у машины своя организация (после переезда — новая).
-  const byOrg = new Map<string, { id: string; plate: string; due: string }[]>();
+  const byOrg = new Map<string, Record<DueKind, DueVehicle[]>>();
   for (const v of vehicles) {
-    const due = dues.get(v.id);
-    if (!due || v.is_archived) continue;
-    const list = byOrg.get(v.organization_id) ?? [];
-    list.push({ id: v.id, plate: v.plate_number, due });
-    byOrg.set(v.organization_id, list);
+    if (v.is_archived) continue;
+    for (const [kind, dues] of [["fx", fxDues], ["hu", huDues]] as const) {
+      const due = dues.get(v.id);
+      if (!due) continue;
+      const entry = byOrg.get(v.organization_id) ?? { fx: [], hu: [] };
+      entry[kind].push({ id: v.id, plate: v.plate_number, due });
+      byOrg.set(v.organization_id, entry);
+    }
   }
   if (byOrg.size === 0) return stats;
   const { data: orgs, error: orgErr } = await admin
@@ -117,31 +150,33 @@ export async function runFxReminders(now: Date = new Date()): Promise<FxRunStats
     .filter((o) => !o.is_demo);
   for (const org of live) {
     stats.locations++;
-    try {
-      await runLocation(org, byOrg.get(org.id) ?? [], now, stats);
-    } catch (e) {
-      stats.failedLocations++;
-      console.error("[fx-reminders] location failed:", org.id, e instanceof Error ? e.message : e);
+    const entry = byOrg.get(org.id) ?? { fx: [], hu: [] };
+    let failed = false;
+    for (const kind of ["fx", "hu"] as const) {
+      if (entry[kind].length === 0) continue;
+      try {
+        await runLocation(org, entry[kind], now, stats, kind);
+      } catch (e) {
+        failed = true;
+        console.error("[fx-reminders] location failed:", org.id, kind, e instanceof Error ? e.message : e);
+      }
     }
+    if (failed) stats.failedLocations++;
   }
   return stats;
 }
 
 async function runLocation(
   org: { id: string; name: string; timezone: string | null; parent_id: string | null },
-  list: { id: string; plate: string; due: string }[],
+  list: DueVehicle[],
   now: Date,
   stats: FxRunStats,
+  kind: DueKind,
 ) {
   const admin = createAdminClient();
   // Подписка — у головной компании. «Только чтение» push получает: огнетушитель —
   // безопасность людей, а не запись в программу.
-  const { data: sub } = await admin
-    .from("subscriptions")
-    .select("*")
-    .eq("organization_id", org.parent_id ?? org.id)
-    .maybeSingle();
-  if ((billingAccessLevel((sub as Subscription | null) ?? null, now) as string) === "blocked") return;
+  if (!(await pushAllowed(org, now))) return;
   const today = todayIn(org.timezone ?? "Europe/Berlin", now);
 
   const toSkip: string[] = [];
@@ -149,9 +184,9 @@ async function runLocation(
   for (const v of list) {
     const daysLeft = fxDaysLeft(v.due, today);
     const plan = fxPushPlan(daysLeft);
-    for (const s of plan.skip) toSkip.push(fxPushKey(v.id, v.due, s));
+    for (const s of plan.skip) toSkip.push(duePushKey(kind, v.id, v.due, s));
     if (plan.send != null) {
-      planned.push({ key: fxPushKey(v.id, v.due, plan.send), vehicleId: v.id, plate: v.plate, due: v.due, step: plan.send, daysLeft });
+      planned.push({ key: duePushKey(kind, v.id, v.due, plan.send), vehicleId: v.id, plate: v.plate, due: v.due, step: plan.send, daysLeft });
     }
   }
   if (planned.length === 0 && toSkip.length === 0) return;
@@ -161,7 +196,7 @@ async function runLocation(
       .from("reminder_push_sends")
       .select("key, status")
       .eq("organization_id", org.id)
-      .like("key", "fx:%")
+      .like("key", `${kind}:%`)
       .order("key")
       .range(from, to) as never,
   );
@@ -190,54 +225,21 @@ async function runLocation(
   const toSend: Item[] = [];
   const staleBefore = new Date(now.getTime() - CLAIM_STALE_MS).toISOString();
   for (const p of fresh) {
-    const ins = await admin
-      .from("reminder_push_sends")
-      .insert({ organization_id: org.id, key: p.key, status: "claimed", sent_on: today })
-      .select("id");
-    if (!ins.error && ins.data?.length) {
-      toSend.push(p);
-      continue;
-    }
-    const upd = await admin
-      .from("reminder_push_sends")
-      .update({ status: "claimed", sent_on: today })
-      .eq("organization_id", org.id)
-      .eq("key", p.key)
-      .or(`status.eq.undelivered,and(status.eq.claimed,updated_at.lt.${staleBefore})`)
-      .select("id");
-    if (upd.data?.length) toSend.push(p);
+    if (await claimPushKey(org.id, p.key, today, staleBefore)) toSend.push(p);
   }
   if (toSend.length === 0) return;
 
-  // Адресаты — как у колокольчика (visibleReminders): ответственные за парк (до
-  // двух, 271), кто активен и может читать автопарк, иначе владелец локации.
-  const [{ data: memberRows }, { data: resp, error: respErr }] = await Promise.all([
-    admin
-      .from("organization_members")
-      .select("id, user_id, is_owner, is_active, module_access")
-      .eq("organization_id", org.id)
-      .limit(1000),
-    admin.from("org_responsibilities").select("category, member_id, slot").eq("organization_id", org.id).eq("category", "fleet"),
-  ]);
-  if (respErr) throw new Error(respErr.message);
-  const members = ((memberRows ?? []) as (RoutingMember & { user_id: string })[]).map((m) => ({
-    ...m,
-    is_owner: Boolean(m.is_owner),
-    is_active: Boolean(m.is_active),
-  }));
-  const targets = fxRecipients(members, (resp ?? []) as FxRespRow[]);
-  const userIds = [...new Set(targets.map((m) => m.user_id))];
+  const userIds = await fleetRecipientUserIds(org.id);
 
   let delivered = new Set<string>();
   if (userIds.length) {
-    const { data: profs } = await admin.from("profiles").select("id, locale").in("id", userIds);
-    const localeOf = new Map(((profs ?? []) as { id: string; locale: string | null }[]).map((p) => [p.id, resolveLocale(p.locale)]));
+    const localeOf = await localesOf(userIds);
     try {
       // Одна отправка на всех адресатов; язык — у каждого свой.
       delivered = await sendPushToUsers(
         userIds,
-        (userId) => pushPayload(localeOf.get(userId) ?? resolveLocale(null), org, toSend),
-        { topic: `fx${org.id.replace(/[^A-Za-z0-9_-]/g, "")}`.slice(0, 32) },
+        (userId) => pushPayload(localeOf.get(userId) ?? resolveLocale(null), org, toSend, kind),
+        { topic: `${kind}${org.id.replace(/[^A-Za-z0-9_-]/g, "")}`.slice(0, 32) },
       );
     } catch (e) {
       console.error("[fx-reminders] push failed:", org.id, e instanceof Error ? e.message : e);
@@ -256,7 +258,69 @@ async function runLocation(
   }
 }
 
+/**
+ * Занять ключ журнала: новая строка, либо «не доставлено» / зависшее «занято».
+ * true — этот прогон шлёт; false — уже отправлено или занято другим.
+ */
+export async function claimPushKey(orgId: string, key: string, today: string, staleBefore: string): Promise<boolean> {
+  const admin = createAdminClient();
+  const ins = await admin
+    .from("reminder_push_sends")
+    .insert({ organization_id: orgId, key, status: "claimed", sent_on: today })
+    .select("id");
+  if (!ins.error && ins.data?.length) return true;
+  const upd = await admin
+    .from("reminder_push_sends")
+    .update({ status: "claimed", sent_on: today })
+    .eq("organization_id", orgId)
+    .eq("key", key)
+    .or(`status.eq.undelivered,and(status.eq.claimed,updated_at.lt.${staleBefore})`)
+    .select("id");
+  return Boolean(upd.data?.length);
+}
+
 type FxRespRow = { category: "fleet"; member_id: string; slot: 1 | 2 };
+
+/**
+ * Адресаты — как у колокольчика (visibleReminders): ответственные за парк (до
+ * двух, 271), кто активен и может читать автопарк, иначе владелец локации.
+ * Общая для крона сроков и push о нехватке вещей после обхода.
+ */
+export async function fleetRecipientUserIds(orgId: string): Promise<string[]> {
+  const admin = createAdminClient();
+  const [{ data: memberRows }, { data: resp, error: respErr }] = await Promise.all([
+    admin
+      .from("organization_members")
+      .select("id, user_id, is_owner, is_active, module_access")
+      .eq("organization_id", orgId)
+      .limit(1000),
+    admin.from("org_responsibilities").select("category, member_id, slot").eq("organization_id", orgId).eq("category", "fleet"),
+  ]);
+  if (respErr) throw new Error(respErr.message);
+  const members = ((memberRows ?? []) as (RoutingMember & { user_id: string })[]).map((m) => ({
+    ...m,
+    is_owner: Boolean(m.is_owner),
+    is_active: Boolean(m.is_active),
+  }));
+  const targets = fxRecipients(members, (resp ?? []) as FxRespRow[]);
+  return [...new Set(targets.map((m) => m.user_id))];
+}
+
+/** Язык каждого адресата (из профиля). */
+export async function localesOf(userIds: readonly string[]): Promise<Map<string, Locale>> {
+  const { data: profs } = await createAdminClient().from("profiles").select("id, locale").in("id", [...userIds]);
+  return new Map(((profs ?? []) as { id: string; locale: string | null }[]).map((p) => [p.id, resolveLocale(p.locale)]));
+}
+
+/** Подписка локации (у головной) не заблокирована — push можно слать. */
+export async function pushAllowed(org: { id: string; parent_id: string | null }, now: Date): Promise<boolean> {
+  const { data: sub } = await createAdminClient()
+    .from("subscriptions")
+    .select("*")
+    .eq("organization_id", org.parent_id ?? org.id)
+    .maybeSingle();
+  return (billingAccessLevel((sub as Subscription | null) ?? null, now) as string) !== "blocked";
+}
 
 /**
  * Адресаты push (экспорт — для теста): ответственные за автопарк по слотам, кто
@@ -300,8 +364,28 @@ export function fxDoneKeys(sends: readonly { key: string; status: string }[]): S
  * локации», тап давал «не найдено». sw.js открывает адрес полным переходом
  * (openWindow/navigate) — не клиентским, без предзагрузки.
  */
-export function pushPayload(locale: Locale, org: { id: string; name: string }, items: readonly Item[]) {
+export function pushPayload(
+  locale: Locale,
+  org: { id: string; name: string },
+  items: readonly Item[],
+  kind: DueKind = "fx",
+) {
   const one = items.length === 1 ? items[0] : null;
+  if (kind === "hu") {
+    // Техосмотр — точная дата из документа, тап — карточка машины (там документ).
+    const date = one ? formatDate(one.due, null, locale) : "";
+    return {
+      title: `KEPwise · ${org.name}`,
+      body: one
+        ? one.step === "expired"
+          ? tFormat(locale, "huPushExpiredOne", { plate: one.plate, date })
+          : tFormat(locale, "huPushOne", { plate: one.plate, date, days: String(Math.max(one.daysLeft, 0)) })
+        : tFormat(locale, "huPushMany", { count: String(items.length) }),
+      tag: `hu:${org.id}`,
+      url: one ? locationsOpenHref(org.id, `/fleet/${one.vehicleId}`) : "/reminders",
+      companyId: org.id,
+    };
+  }
   const body = one
     ? one.step === "expired"
       ? tFormat(locale, "fxPushExpiredOne", { plate: one.plate, month: formatDueMonth(one.due) })
