@@ -294,9 +294,21 @@ describe("решение у находки", () => {
     for (const rule of ["A3", "A6"]) {
       expect(verdictRefusal({ status: "ok", severity: "soft", rule, subjectKind: "transaction", note: "" }), rule).toBeNull();
     }
-    for (const rule of ["N", "A11", "K"]) {
+    for (const rule of ["N", "A11"]) {
       expect(verdictRefusal({ status: "ok", severity: "soft", rule, subjectKind: "vehicle_period", note: "" }), rule).toBeNull();
     }
+  });
+
+  // Решение владельца 10.12.2026: перепробег K закрывают только с объяснением — почему машина
+  // проехала больше нормы.
+  it("перепробег K без комментария решения не получает", () => {
+    for (const status of ["ok", "violation"] as const) {
+      expect(verdictRefusal({ status, severity: "soft", rule: "K", subjectKind: "vehicle_period", note: "" }), status)
+        .toBe("findingNoteRequired");
+      expect(verdictRefusal({ status, severity: "soft", rule: "K", subjectKind: "vehicle_period", note: "объезд из-за стройки" }), status)
+        .toBeNull();
+    }
+    expect(verdictRefusal({ status: "open", severity: "soft", rule: "K", subjectKind: "vehicle_period", note: "" })).toBeNull();
   });
 
   it("возврат в «открыто» комментария не требует даже у жёсткой", () => {

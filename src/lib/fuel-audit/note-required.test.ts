@@ -11,15 +11,15 @@ describe("объяснение у решения находки", () => {
     }
   });
 
-  it("заметная — только «две подряд», «нерабочий день» и «праздник»", () => {
-    for (const rule of ["A1", "A4", "A5"]) {
+  it("заметная — только «две подряд», «нерабочий день», «праздник» и перепробег", () => {
+    for (const rule of ["A1", "A4", "A5", "K"]) {
       expect(noteRequirement({ severity: "soft", rule }), rule).toBe("rule");
     }
-    expect([...NOTE_REQUIRED_RULES].sort()).toEqual(["A1", "A4", "A5"]);
+    expect([...NOTE_REQUIRED_RULES].sort()).toEqual(["A1", "A4", "A5", "K"]);
   });
 
-  it("остальные заметные — одним нажатием: мелкий долив, вне окна, перерасход, группа, перепробег", () => {
-    for (const rule of ["A3", "A6", "N", "A11", "K"]) {
+  it("остальные заметные — одним нажатием: мелкий долив, вне окна, перерасход, группа", () => {
+    for (const rule of ["A3", "A6", "N", "A11"]) {
       expect(noteRequirement({ severity: "soft", rule }), rule).toBeNull();
     }
   });
