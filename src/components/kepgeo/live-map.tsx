@@ -28,7 +28,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { markerSignature, pointLook, type MapPoint, type PointLook } from "@/lib/telematics/map";
 import { ZONE_FILL_MAX_RADIUS_M, zoneKindOf, zoneLabelCompact, zoneLook, type KepgeoZone, type KepgeoZoneKind, type ZoneOtherColor, type ZoneOtherIcon } from "@/lib/telematics/kepgeo-zones";
-import { trackBounds, trackCameraMove, type TrackPoint } from "@/lib/telematics/kepgeo-history";
+import { trackBounds, trackCameraMove, type StopDriver, type TrackPoint } from "@/lib/telematics/kepgeo-history";
 import { boundsOf, NO_PAD, paddedSpanScale, regionAt, regionContains, regionFit, sheetInset, zoomOf, type Bounds, type Pad, type Region } from "@/lib/maps/camera";
 import {
   centeredAnnotation,
@@ -162,6 +162,8 @@ export interface StopPin {
   lat: number;
   lon: number;
   title: string;
+  /** Кто отвечал за машину в начале стоянки (№670); нет — метка с «P». */
+  driver?: StopDriver | null;
 }
 
 /** Куда подлететь: меняется `at` — летим. `zoom` — не меньше этого. */
@@ -254,6 +256,40 @@ function markerElement(p: MapPoint, picked: boolean): HTMLElement {
   }
   if (!p.unmatched && p.driverPhotoPath && p.driverPhotoUrl) attachPhoto(el, p.driverPhotoPath, p.driverPhotoUrl, label);
   return el;
+}
+
+/**
+ * Метка стоянки с фото ответственного (решение №670): круг 48 px в синем кольце с хвостиком
+ * в точку, под ним подпись «Стоянка … · имя · адрес». Фото не загрузилось — в круге «P».
+ * Подпись висит под меткой абсолютно: MapKit ставит нижнюю середину элемента в точку,
+ * и подпись в размере элемента увела бы метку вверх от места стоянки.
+ */
+function stopPhotoElement(photoUrl: string, title: string, name: string): { root: HTMLElement; address: HTMLElement } {
+  const root = document.createElement("div");
+  root.className = "kg-stop-pin";
+  const face = document.createElement("div");
+  face.className = "kg-stop-face";
+  const img = document.createElement("img");
+  img.alt = "";
+  img.draggable = false;
+  img.onerror = () => {
+    img.remove();
+    face.textContent = "P";
+  };
+  img.src = photoUrl;
+  face.appendChild(img);
+  const label = document.createElement("div");
+  label.className = "kg-stop-label";
+  const head = document.createElement("b");
+  head.textContent = title;
+  const who = document.createElement("span");
+  who.textContent = name;
+  const address = document.createElement("small");
+  label.append(head, who, address);
+  root.append(face, label);
+  root.setAttribute("role", "img");
+  root.setAttribute("aria-label", `${title} · ${name}`);
+  return { root, address };
 }
 
 /** Точка старта/финиша трека или «сейчас» — маленький круг цветом смысла. */
@@ -1017,17 +1053,41 @@ export function LiveMap({
   const pinLat = pin?.lat;
   const pinLon = pin?.lon;
   const pinTitle = pin?.title;
+  // Ответственный (№670): с фото — своя метка с лицом, без фото — «P» и имя в подписи.
+  const pinName = pin?.driver?.name;
+  const pinPhoto = pin?.driver?.photoUrl ?? undefined;
   useEffect(() => {
     const m = map.current;
     if (!m || !ready || pinLat === undefined || pinLon === undefined || pinTitle === undefined) return;
     const coord = new mapkit.Coordinate(pinLat, pinLon);
-    const ann = new mapkit.MarkerAnnotation(coord, { title: pinTitle, color: "#2563eb", glyphText: "P", selected: true, displayPriority: 1000 });
+    let ann: mapkit.Annotation;
+    let showAddress: (address: string) => void;
+    if (pinPhoto) {
+      const el = stopPhotoElement(pinPhoto, pinTitle, pinName ?? "");
+      ann = new mapkit.Annotation(coord, () => el.root, { calloutEnabled: false, animates: false, displayPriority: 1000 });
+      showAddress = (address) => {
+        el.address.textContent = address;
+      };
+    } else {
+      const marker = new mapkit.MarkerAnnotation(coord, {
+        title: pinTitle,
+        ...(pinName ? { subtitle: pinName } : {}),
+        color: "#2563eb",
+        glyphText: "P",
+        selected: true,
+        displayPriority: 1000,
+      });
+      ann = marker;
+      showAddress = (address) => {
+        marker.subtitle = pinName ? `${pinName} · ${address}` : address;
+      };
+    }
     m.addAnnotation(ann);
     let alive = true;
     try {
       new mapkit.Geocoder({ language: document.documentElement.lang || undefined }).reverseLookup(coord, (err, data) => {
         const address = !err ? data?.results?.[0]?.formattedAddress : undefined;
-        if (alive && address) ann.subtitle = address;
+        if (alive && address) showAddress(address);
       });
     } catch {
       // Геокод недоступен — метка остаётся с временем, без адреса.
@@ -1036,7 +1096,7 @@ export function LiveMap({
       alive = false;
       m.removeAnnotation(ann);
     };
-  }, [ready, pinLat, pinLon, pinTitle]);
+  }, [ready, pinLat, pinLon, pinTitle, pinName, pinPhoto]);
 
   // ── Зоны ───────────────────────────────────────────────────────────────
   // Круги — всегда, цветом типа (спек § 3.2); вкладка «Зоны» — заливка у

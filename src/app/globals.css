@@ -991,6 +991,33 @@ html:not(.dark) .kg-zone-label > b::before { color: inherit; }
   background: var(--kg); border: 2px solid #0d1220;
   box-shadow: 0 0 0 5px color-mix(in srgb, var(--kg) 28%, transparent);
 }
+/* Стоянка с фото ответственного (решение №670): лицо 48 px в синем кольце, хвостик —
+   в место стоянки (нижняя середина элемента), подпись — под точкой, как у метки Apple. */
+.kg-stop-pin { position: relative; width: 54px; height: 62px; }
+.kg-stop-face {
+  position: absolute; left: 0; top: 0;
+  width: 54px; height: 54px; border-radius: 999px; box-sizing: border-box;
+  border: 3px solid #2563eb; background: #2563eb; overflow: hidden;
+  color: #fff; font: 600 26px/48px var(--font-geist-sans), "Geist", system-ui, sans-serif; text-align: center;
+  box-shadow: 0 6px 18px rgba(2, 6, 23, 0.45);
+}
+.kg-stop-face > img { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+.kg-stop-pin::after {
+  content: ""; position: absolute; left: 50%; bottom: 0; margin-left: -7px;
+  border-left: 7px solid transparent; border-right: 7px solid transparent; border-top: 9px solid #2563eb;
+}
+.kg-stop-label {
+  position: absolute; left: 50%; top: calc(100% + 4px); transform: translateX(-50%);
+  display: flex; flex-direction: column; align-items: center; width: max-content; max-width: 220px;
+  text-align: center; color: #fff; pointer-events: none;
+  font: 600 12px/15px var(--font-geist-sans), "Geist", system-ui, sans-serif;
+  text-shadow: 0 0 3px #000, 0 0 2px #000;
+}
+.kg-stop-label > span { font-weight: 500; }
+.kg-stop-label > small { font: 500 11px/14px var(--font-geist-sans), "Geist", system-ui, sans-serif; opacity: 0.9; }
+.kg-stop-label > small:empty { display: none; }
+html:not(.dark) .kg-stop-label { color: #0d1220; text-shadow: 0 0 3px #fff, 0 0 2px #fff; }
+
 /* Метка MapKit ставится нижней серединой в точку; обёртка нулевого размера
    (centeredAnnotation в mapkit-client.ts) ставит в точку ЦЕНТР метки. */
 .kg-anchor { position: relative; width: 0; height: 0; overflow: visible; }

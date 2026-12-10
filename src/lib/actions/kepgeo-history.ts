@@ -16,6 +16,8 @@
 import { ActionError } from "@/lib/actions/action-error";
 import { KepgeoApiError, type KepgeoCall } from "@/lib/telematics/kepgeo";
 import { firmContext, toActionError, vehicleContext } from "@/lib/telematics/kepgeo-guard";
+import { createClient } from "@/lib/supabase/server";
+import { employeePhotoHrefs } from "@/lib/personnel/sick-notes-server";
 import {
   isHistoryRange,
   parseStops,
@@ -25,6 +27,7 @@ import {
   rangeBounds,
   trackAllowed,
   type HistoryRange,
+  type StopDriver,
   type StopsResult,
   type SummaryResult,
   type TrackResult,
@@ -108,4 +111,34 @@ export async function vehicleSummary(externalId: string, range: HistoryRange): P
   } catch (e) {
     throw historyError(e);
   }
+}
+
+/**
+ * Кто отвечал за машину в начале стоянки (решение владельца №670): имя и фото — для
+ * метки стоянки на карте вместо «P». Гард — тот же «просмотр» машины KEPgeo; само
+ * закрепление на тот момент выбирает функция базы `kepgeo_stop_driver` (293) под
+ * правами человека: держателю «KEPgeo» не открыты ни история закреплений, ни таблица
+ * сотрудников, и функция отдаёт только имя и путь фото (второй слой защиты в базе —
+ * решение №674, служебный ключ здесь не нужен). Путь подписывается адресом
+ * `/employees/<id>/photo` после сверки папки. Трекер не из парка, закрепления на тот
+ * момент нет — null («P»).
+ */
+export async function stopDriver(externalId: string, at: string): Promise<StopDriver | null> {
+  if (typeof at !== "string" || at.length > 40 || !Number.isFinite(Date.parse(at))) throw new ActionError("errValueUnsupported");
+  const { session, row } = await vehicleContext(externalId, "view");
+  if (!row.vehicle_id || !session.organization) return null;
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("kepgeo_stop_driver", {
+    p_org: row.organization_id,
+    p_vehicle: row.vehicle_id,
+    p_at: new Date(at).toISOString(),
+  });
+  if (error) {
+    console.error("kepgeo_stop_driver", error.message);
+    throw new ActionError("error");
+  }
+  const emp = ((data ?? []) as { driver_id: string; driver_name: string; driver_photo_path: string | null }[])[0];
+  if (!emp) return null;
+  const photos = await employeePhotoHrefs(session.organization, [{ id: emp.driver_id, photo_path: emp.driver_photo_path }]);
+  return { name: emp.driver_name, photoUrl: (emp.driver_photo_path && photos.get(emp.driver_photo_path)) || null };
 }

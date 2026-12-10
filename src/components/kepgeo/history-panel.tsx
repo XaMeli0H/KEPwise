@@ -19,7 +19,7 @@
 // панель отдаёт его наверх (`onOverlay`), «на карте» — через `onFocus`.
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { vehicleStops, vehicleSummary, vehicleTrack, vehicleTrips } from "@/lib/actions/kepgeo-history";
+import { stopDriver, vehicleStops, vehicleSummary, vehicleTrack, vehicleTrips } from "@/lib/actions/kepgeo-history";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { useI18n } from "@/lib/i18n/context";
 import { dateIn, formatDate, formatDateTime, formatNumber, formatTime } from "@/lib/i18n/datetime";
@@ -43,6 +43,7 @@ import {
   customRange,
   feedRows,
   type FeedRow,
+  type StopDriver,
 } from "@/lib/telematics/kepgeo-history";
 import { AppIcon } from "@/components/ui/app-icon";
 import { PeriodPicker, periodChip as chip } from "./period-picker";
@@ -127,9 +128,29 @@ export function HistoryPanel({
   const [seg, setSeg] = useState<{ key: string; start: string; end: string } | null>(null);
   /** Подсвеченная строка ленты: поездка с отрезком или место, к которому подъехала карта. */
   const [picked, setPicked] = useState<string | null>(null);
+  // Ответственный на стоянке (решение №670): метка встаёт сразу с «P», фото и имя
+  // дописываются, когда сервер ответит. Ответ на прежнюю стоянку (нажали следующую или
+  // сняли выбор) — выбрасывается по номеру запроса; уже спрошенные моменты помним.
+  const pinReq = useRef(0);
+  const drivers = useRef(new Map<string, StopDriver | null>());
+  const showStop = (pin: StopPin, at: string | null) => {
+    const n = ++pinReq.current;
+    const known = at ? drivers.current.get(at) : undefined;
+    onPin?.(known ? { ...pin, driver: known } : pin);
+    if (!at || known !== undefined || canRead === false) return;
+    stopDriver(externalId, at)
+      .then((d) => {
+        drivers.current.set(at, d);
+        if (d && n === pinReq.current) onPin?.({ ...pin, driver: d });
+      })
+      .catch(() => {
+        // Не узнали, кто отвечал, — метка остаётся с «P»; повторим при следующем нажатии.
+      });
+  };
   const clearPick = () => {
     setSeg(null);
     setPicked(null);
+    pinReq.current++;
     onPin?.(null);
   };
   // Стартовые запросы помечены «грузится» уже в начальном состоянии — эффект
@@ -265,7 +286,11 @@ export function HistoryPanel({
       return;
     }
     setPicked(row.key);
-    onPin?.(row.kind === "stop" && row.lat !== null && row.lon !== null ? stopPin(row.lat, row.lon, row.start, row.end, row.durationS) : null);
+    if (row.kind === "stop" && row.lat !== null && row.lon !== null) showStop(stopPin(row.lat, row.lon, row.start, row.end, row.durationS), row.start);
+    else {
+      pinReq.current++;
+      onPin?.(null);
+    }
     // Отрезок — только когда в треке есть хотя бы две точки этой поездки. Иначе (трек
     // выключен, период длиннее 7 дней, поездка без конца, точек в интервале нет) карта
     // подъезжает к началу: пустая линия вместо трека выглядела бы как поломка.
@@ -461,7 +486,7 @@ export function HistoryPanel({
               btn={btn}
               onFocus={(s) => {
                 if (s.lat === null || s.lon === null) return;
-                onPin?.(stopPin(s.lat, s.lon, s.startTime, s.endTime, s.durationS));
+                showStop(stopPin(s.lat, s.lon, s.startTime, s.endTime, s.durationS), s.startTime);
                 onFocus(s.lat, s.lon);
               }}
               onCsv={() => download("stops")}

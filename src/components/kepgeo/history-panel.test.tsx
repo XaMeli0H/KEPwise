@@ -26,7 +26,10 @@ vi.mock("@/lib/actions/kepgeo-history", () => ({
   vehicleTrips: (id: string, r: string) => vehicleTrips(id, r),
   vehicleStops: (id: string, r: string) => vehicleStops(id, r),
   vehicleSummary: async () => ({ summary: null, clampedTo: null }),
+  stopDriver: (id: string, at: string) => stopDriver(id, at),
 }));
+const stopDriver = vi.fn(async (_id: string, _at: string) => ({ name: "Ion Popescu", photoUrl: "/employees/e1/photo?v=1" }) as { name: string; photoUrl: string | null } | null);
+const onPin = vi.fn();
 
 const { HistoryPanel } = await import("./history-panel");
 const ru = messagesFor("ru");
@@ -47,6 +50,7 @@ function show() {
         onBack={() => {}}
         onTrack={onTrack}
         onFocus={onFocus}
+        onPin={onPin}
       />
     </I18nProvider>,
   );
@@ -104,5 +108,22 @@ describe("история машины: лента «По порядку»", () =
     fireEvent.click(await screen.findByRole("button", { name: /Стоянка/ }));
     expect(onFocus).toHaveBeenCalledWith(52.55, 13.45);
     await waitFor(() => expect(onTrack).toHaveBeenLastCalledWith(POINTS));
+  });
+
+  it("нажал на стоянку — метка сразу с «P», потом с тем, кто отвечал в её начале (№670)", async () => {
+    show();
+    const stop = await screen.findByRole("button", { name: /Стоянка/ });
+    fireEvent.click(stop);
+    expect(onPin.mock.calls[0][0]).not.toHaveProperty("driver");
+    await waitFor(() =>
+      expect(onPin).toHaveBeenLastCalledWith(expect.objectContaining({ driver: { name: "Ion Popescu", photoUrl: "/employees/e1/photo?v=1" } })),
+    );
+    expect(stopDriver).toHaveBeenCalledWith("veh_4", expect.stringMatching(/^2026-/));
+    // Сняли выбор — метки нет, второй раз про тот же момент сервер не спрашиваем.
+    fireEvent.click(stop);
+    expect(onPin).toHaveBeenLastCalledWith(null);
+    fireEvent.click(stop);
+    expect(onPin).toHaveBeenLastCalledWith(expect.objectContaining({ driver: expect.objectContaining({ name: "Ion Popescu" }) }));
+    expect(stopDriver).toHaveBeenCalledTimes(1);
   });
 });

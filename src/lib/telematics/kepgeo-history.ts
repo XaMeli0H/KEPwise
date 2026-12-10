@@ -536,3 +536,9 @@ export function feedRows(trips: Trip[], stops: Stop[]): FeedRow[] {
   });
   return rows.sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
 }
+
+/** Ответственный за машину на стоянке (решение №670): имя и постоянный адрес фото или null. */
+export interface StopDriver {
+  name: string;
+  photoUrl: string | null;
+}
