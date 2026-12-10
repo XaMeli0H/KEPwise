@@ -6,6 +6,7 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    whatsNew4: "KEPgeo: Tippst du im Verlauf eines Fahrzeugs auf einen Stopp, zeigt die Markierung auf der Karte statt „P“ Foto und Namen der Person, die dem Fahrzeug zu Beginn des Stopps zugeordnet war. Ohne Foto bleibt „P“ mit dem Namen darunter, war niemand zugeordnet – nur „P“.",
     auditKmLegendOff: "Ruhetag, Feiertag, Urlaub oder krank",
     fuelStep2CalmHint: "Für diese Betankungen gab es noch keine Kartenübergabe im Journal, oder der Fahrer ist FLEX. Sie zählen nicht im Schritt. Kennst du das Fahrzeug, trage es ein – dann zählt die Betankung zu diesem Fahrzeug.",
     fuelStep2Calm: "Keine Abweichung: vor Beginn des Kartenjournals und FLEX ({n})",
@@ -7965,6 +7966,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "FIN",
   },
   ru: {
+    whatsNew4: "KEPgeo: нажал в истории машины на стоянку — на карте вместо «P» фото и имя того, кто был закреплён за машиной в начале стоянки. Без фото — «P» и имя под ней, если никого не было — просто «P».",
     auditKmLegendOff: "выходной, праздник, отпуск или больничный",
     fuelStep2CalmHint: "На эти заправки ещё не было записи о выдаче карты в журнале, или водитель — FLEX. В счёт шага они не идут. Знаешь машину — укажи её, и заправка уйдёт в расход этой машины.",
     fuelStep2Calm: "Не нарушение: до начала журнала и FLEX ({n})",
@@ -15924,6 +15926,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   ro: {
+    whatsNew4: "KEPgeo: apeși în istoricul mașinii pe o oprire – pe hartă, în loc de „P”, apar poza și numele celui care avea mașina în grijă la începutul opririi. Fără poză rămâne „P” cu numele dedesubt, dacă nu era nimeni – doar „P”.",
     auditKmLegendOff: "zi liberă, sărbătoare, concediu sau medical",
     fuelStep2CalmHint: "Pentru aceste alimentări nu exista încă o predare a cardului în jurnal, sau șoferul e FLEX. Nu intră în numărătoarea pasului. Dacă știi mașina, indic-o – alimentarea trece la consumul ei.",
     fuelStep2Calm: "Nu e abatere: înainte de începutul jurnalului și FLEX ({n})",
@@ -23883,6 +23886,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   en: {
+    whatsNew4: "KEPgeo: tap a stop in a vehicle’s history and the map marker shows, instead of “P”, the photo and name of the person assigned to the vehicle when the stop began. No photo – “P” with the name below; nobody assigned – just “P”.",
     auditKmLegendOff: "day off, holiday, leave or sick",
     fuelStep2CalmHint: "These fill-ups happened before the card handover was logged, or the driver is FLEX. They don't count in this step. If you know the vehicle, set it – the fill-up then counts for that vehicle.",
     fuelStep2Calm: "Not a violation: before the card journal starts and FLEX ({n})",
@@ -31842,6 +31846,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   tr: {
+    whatsNew4: "KEPgeo: Aracın geçmişinde bir durağa dokununca haritada „P“ yerine, durağın başında araçtan sorumlu kişinin fotoğrafı ve adı görünür. Fotoğraf yoksa „P“ ve altında ad, kimse yoksa sadece „P“.",
     auditKmLegendOff: "izin günü, tatil, yıllık izin veya hastalık",
     fuelStep2CalmHint: "Bu yakıt alımları için günlükte henüz kart teslimi yoktu ya da sürücü FLEX. Bu adımda sayılmaz. Aracı biliyorsan belirt – yakıt alımı o aracın tüketimine geçer.",
     fuelStep2Calm: "İhlal değil: kart günlüğü başlamadan önce ve FLEX ({n})",
@@ -39801,6 +39806,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   pl: {
+    whatsNew4: "KEPgeo: dotknij postoju w historii pojazdu – na mapie zamiast „P” pojawi się zdjęcie i imię osoby przypisanej do pojazdu na początku postoju. Bez zdjęcia – „P” z imieniem pod spodem, gdy nikt nie był przypisany – samo „P”.",
     auditKmLegendOff: "dzień wolny, święto, urlop lub L4",
     fuelStep2CalmHint: "Dla tych tankowań nie było jeszcze wydania karty w dzienniku albo kierowca jest FLEX. Nie liczą się w tym kroku. Jeśli znasz pojazd, wskaż go – tankowanie trafi do zużycia tego pojazdu.",
     fuelStep2Calm: "To nie naruszenie: przed początkiem dziennika kart i FLEX ({n})",
