@@ -350,8 +350,11 @@ describe("KEPgeo: ключ фирмы уходит только на свой с
   it("адрес локального стенда проходит только заданный явно и только петля", () => {
     expect(isLocalStandBase("http://127.0.0.1:8090", "http://127.0.0.1:8090/")).toBe(true);
     expect(isLocalStandBase("http://localhost:8090", "http://localhost:8090")).toBe(true);
-    // Стенд не объявлен (так на Vercel) — петля закрыта.
+    // Стенд не объявлен (так на Vercel) — петля закрыта. undefined берёт значение по
+    // умолчанию из KEPGEO_LOCAL_BASE_URL, а на машине владельца она задана: очищаем на миг.
+    vi.stubEnv("KEPGEO_LOCAL_BASE_URL", "");
     expect(isLocalStandBase("http://127.0.0.1:8090", undefined)).toBe(false);
+    vi.unstubAllEnvs();
     expect(isLocalStandBase("http://127.0.0.1:8090", "")).toBe(false);
     // На объявленном стенде проходит и соседний порт петли: подставной провайдер съёмки
     // витрины (`scripts/showcase/mock-kepgeo.ts`) живёт рядом с локальным Telematic.
