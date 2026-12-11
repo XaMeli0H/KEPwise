@@ -97,10 +97,11 @@ export type VehicleFormInput = {
   warranty_expires_at?: string | null;
   warranty_dealer_name?: string | null;
   has_scanner?: boolean;
-  has_fire_extinguisher: boolean;
-  has_cargo_net: boolean;
-  has_blaue_mappe: boolean;
-  // Остальной список обхода (147); необязательны, чтобы ассистент и импорт не ломались.
+  // Оснащение: форма машины его больше не шлёт (11.12, видно по обходу); пишут
+  // только ассистент и импорт. Ключа нет — колонка не трогается.
+  has_fire_extinguisher?: boolean;
+  has_cargo_net?: boolean;
+  has_blaue_mappe?: boolean;
   has_warning_triangle?: boolean;
   has_first_aid_kit?: boolean;
   has_hand_truck?: boolean;

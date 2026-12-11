@@ -148,14 +148,9 @@ export function VehicleForm({
         ? Number(formData.get("avg_adblue_consumption"))
         : null,
       assigned_employee_id: String(formData.get("assigned_employee_id") || "") || null,
-      has_fire_extinguisher: formData.get("has_fire_extinguisher") === "on",
-      has_cargo_net: formData.get("has_cargo_net") === "on",
-      has_blaue_mappe: formData.get("has_blaue_mappe") === "on",
-      has_warning_triangle: formData.get("has_warning_triangle") === "on",
-      has_first_aid_kit: formData.get("has_first_aid_kit") === "on",
-      has_hand_truck: formData.get("has_hand_truck") === "on",
-      has_safety_shoes: formData.get("has_safety_shoes") === "on",
-      has_safety_vest: formData.get("has_safety_vest") === "on",
+      // Оснащение из формы убрано (решение владельца 11.12): что в машине есть,
+      // показывает обход (Abfahrtkontrolle). Ключи has_* не шлём вовсе, чтобы
+      // сохранение не обнуляло старые значения (импорт и выгрузка их ещё знают).
       gross_weight_kg: formData.get("gross_weight_kg") ? Number(formData.get("gross_weight_kg")) : null,
       in_fleet_since: String(formData.get("in_fleet_since") ?? "") || null,
       ownership: (String(formData.get("ownership") ?? "") || null) as VehicleFormInput["ownership"],
@@ -498,19 +493,6 @@ export function VehicleForm({
         </div>
         {/* Тур и индекс у машины НЕ редактируются: водитель — якорь, тур (и его
             индекс) закрепляются за сотрудником и подтягиваются от водителя. */}
-        <div className="rounded-2xl border border-border p-4">
-          <p className="mb-3 text-sm font-semibold">{t("equipment")}</p>
-          <div className="space-y-2">
-            <Checkbox name="has_fire_extinguisher" label={t("fireExtinguisher")} defaultChecked={vehicle?.has_fire_extinguisher} />
-            <Checkbox name="has_cargo_net" label={t("cargoNet")} defaultChecked={vehicle?.has_cargo_net} />
-            <Checkbox name="has_blaue_mappe" label={t("blaueMappe")} defaultChecked={vehicle?.has_blaue_mappe} />
-            <Checkbox name="has_warning_triangle" label={t("inspWarningTriangle")} defaultChecked={vehicle?.has_warning_triangle} />
-            <Checkbox name="has_first_aid_kit" label={t("inspFirstAidKit")} defaultChecked={vehicle?.has_first_aid_kit} />
-            <Checkbox name="has_hand_truck" label={t("inspHandTruck")} defaultChecked={vehicle?.has_hand_truck} />
-            <Checkbox name="has_safety_shoes" label={t("inspSafetyShoes")} defaultChecked={vehicle?.has_safety_shoes} />
-            <Checkbox name="has_safety_vest" label={t("inspSafetyVest")} defaultChecked={vehicle?.has_safety_vest} />
-          </div>
-        </div>
       </div>
       {error &&
         // Портал в body: в режиме редактирования форма стоит в карточке, а её

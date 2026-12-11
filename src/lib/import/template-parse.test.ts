@@ -254,6 +254,20 @@ describe("parseTemplateWorkbook", () => {
     expect(parsed?.result.vehicles[0]).toEqual({ row: 3, plate_number: "B-KW 1234" });
   });
 
+  it("still reads an old file that carries the equipment columns removed on 11.12", async () => {
+    const sheet = templateSheet("vehicles")!;
+    const parsed = await parseTemplateWorkbook(
+      await filled({ vehicles: [{ plate_number: "B-KW 1234", make: "Ford" }] }, (wb) => {
+        const ws = wb.getWorksheet(t("de", "fleet"))!;
+        const at = sheet.columns.length + 2;
+        ws.getCell(1, at).value = "has_fire_extinguisher";
+        ws.getCell(2, at).value = "Feuerlöscher";
+        ws.getCell(3, at).value = "true";
+      }),
+    );
+    expect(parsed?.result.vehicles[0]).toEqual({ row: 3, plate_number: "B-KW 1234", make: "Ford" });
+  });
+
   it("falls back to the visible headers when the technical row is gone", async () => {
     const parsed = await parseTemplateWorkbook(
       await filled({ vehicles: [{ plate_number: "B-KW 1234", make: "Ford" }] }, (wb) => {

@@ -132,14 +132,6 @@ export function vehicleValues(orgId: string, r: VehicleCandidate, fleet: string)
   put(out, "postal_code", r.postal_code);
   put(out, "in_fleet_since", r.in_fleet_since);
   put(out, "trim", r.trim);
-  put(out, "has_fire_extinguisher", r.has_fire_extinguisher);
-  put(out, "has_cargo_net", r.has_cargo_net);
-  put(out, "has_blaue_mappe", r.has_blaue_mappe);
-  put(out, "has_warning_triangle", r.has_warning_triangle);
-  put(out, "has_first_aid_kit", r.has_first_aid_kit);
-  put(out, "has_hand_truck", r.has_hand_truck);
-  put(out, "has_safety_shoes", r.has_safety_shoes);
-  put(out, "has_safety_vest", r.has_safety_vest);
   return out;
 }
 

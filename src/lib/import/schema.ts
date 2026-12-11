@@ -90,14 +90,6 @@ export type VehicleCandidate = Dup & {
   postal_code?: string;
   /** «В парке с» (210) — YYYY-MM-DD; пусто — лист «Использование машин» считает с даты заведения. */
   in_fleet_since?: string;
-  has_fire_extinguisher?: boolean;
-  has_cargo_net?: boolean;
-  has_blaue_mappe?: boolean;
-  has_warning_triangle?: boolean;
-  has_first_aid_kit?: boolean;
-  has_hand_truck?: boolean;
-  has_safety_shoes?: boolean;
-  has_safety_vest?: boolean;
   // Полис: в базе это строка vehicle_documents, в файле — колонки машины.
   insurer?: string;
   policy_number?: string;
