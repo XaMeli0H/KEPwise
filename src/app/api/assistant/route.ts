@@ -5,6 +5,7 @@ import { notifyProviderLimit } from "@/lib/platform/provider-alert";
 import type Anthropic from "@anthropic-ai/sdk";
 import {
   aiModelId,
+  noThinking,
   aiOrgStatus,
   createOrgAiClient,
   isPromptTooLongError,
@@ -245,6 +246,7 @@ export async function POST(req: Request) {
     const final = await anthropic.messages.create({
       model: aiModelId(MODEL),
       max_tokens: MAX_TOKENS,
+      ...noThinking(MODEL),
       system,
       tools: toolDefs,
       tool_choice: { type: "none" },
@@ -302,6 +304,7 @@ export async function POST(req: Request) {
       const res = await anthropic.messages.create({
         model: aiModelId(MODEL),
         max_tokens: MAX_TOKENS,
+        ...noThinking(MODEL),
         system,
         tools: toolDefs,
         messages,

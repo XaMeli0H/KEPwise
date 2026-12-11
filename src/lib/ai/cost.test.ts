@@ -8,16 +8,28 @@ import {
   tokenCostUsd,
   totalTokenCostEur,
 } from "./cost";
+import { AI_MODEL_VERSIONS } from "@/lib/assistant/model";
 
 describe("tokenCostUsd", () => {
   it("считает вход и выход по прайсу модели (за 1M токенов)", () => {
-    // Sonnet 5: $3 вход / $15 выход. 1M вход + 1M выход = 3 + 15 = $18.
-    expect(tokenCostUsd(1_000_000, 1_000_000, "claude-sonnet-5")).toBeCloseTo(18, 6);
+    // Sonnet 5: $2 вход / $10 выход. 1M вход + 1M выход = 2 + 10 = $12.
+    expect(tokenCostUsd(1_000_000, 1_000_000, "claude-sonnet-5")).toBeCloseTo(12, 6);
   });
 
-  it("выход дороже входа (Opus 4.8: $15/$75)", () => {
-    expect(tokenCostUsd(1_000_000, 0, "claude-opus-4-8")).toBeCloseTo(15, 6);
-    expect(tokenCostUsd(0, 1_000_000, "claude-opus-4-8")).toBeCloseTo(75, 6);
+  it("выход дороже входа (Opus 4.8: $5/$25)", () => {
+    expect(tokenCostUsd(1_000_000, 0, "claude-opus-4-8")).toBeCloseTo(5, 6);
+    expect(tokenCostUsd(0, 1_000_000, "claude-opus-4-8")).toBeCloseTo(25, 6);
+  });
+
+  it("у каждой версии из списка «Версия ИИ» есть своя цена", () => {
+    for (const { value } of AI_MODEL_VERSIONS) {
+      expect(MODEL_PRICE_USD_PER_MTOK[value], value).toBeDefined();
+    }
+  });
+
+  it("в списке нет моделей, отвечающих 400 на обязательный инструмент", () => {
+    const banned = /opus-5-5|sonnet-5-5|fable|mythos/;
+    expect(AI_MODEL_VERSIONS.filter((m) => banned.test(m.value))).toEqual([]);
   });
 
   it("ноль токенов — ноль стоимости", () => {
@@ -43,7 +55,7 @@ describe("tokenCostUsd", () => {
 
 describe("tokenCostEur", () => {
   it("делит USD на курс", () => {
-    expect(tokenCostEur(1_000_000, 1_000_000, "claude-sonnet-5")).toBeCloseTo(18 / USD_PER_EUR, 6);
+    expect(tokenCostEur(1_000_000, 1_000_000, "claude-sonnet-5")).toBeCloseTo(12 / USD_PER_EUR, 6);
   });
 });
 

@@ -3,7 +3,7 @@
 // upsert в platform_reports. Ключ — платформенный (aiPlatformKey), НЕ ключи
 // организаций; в квоты организаций не считается (расход владельца).
 import type Anthropic from "@anthropic-ai/sdk";
-import { aiConfigured, aiModelId, aiOrgEnabled, aiPlatformKey, createPlatformAiClient } from "@/lib/ai/client";
+import { aiConfigured, aiModelId, aiOrgEnabled, noThinking, aiPlatformKey, createPlatformAiClient } from "@/lib/ai/client";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { readAll } from "@/lib/supabase/paged";
 import { getFeatureModel } from "@/lib/ai/feature-models";
@@ -367,6 +367,7 @@ export async function generateWeeklyReport(period?: {
   const msg = await client.messages.create({
     model: aiModelId(model),
     max_tokens: 4000,
+    ...noThinking(model),
     system: SYSTEM,
     messages: [
       { role: "user", content: `Неделя ${start} — ${end}.\n\n${buildReportInput(masked)}` },

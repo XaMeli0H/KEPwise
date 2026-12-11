@@ -34,7 +34,7 @@ vi.mock("@/lib/supabase/admin", () => ({
   }),
 }));
 
-import { aiConfigured, aiModelId, aiProvider, bedrockRegion } from "./client";
+import { aiConfigured, aiModelId, aiProvider, bedrockRegion, noThinking } from "./client";
 
 const AWS = { AI_BEDROCK_ACCESS_KEY_ID: "AKIA", AI_BEDROCK_SECRET_ACCESS_KEY: "secret" };
 
@@ -189,5 +189,18 @@ describe("выключатель ИИ фирмы (216, BetrVG §87)", () => {
   it("фирму не прочитали — считаем выключенной", async () => {
     const { aiOrgEnabled } = await import("./client");
     expect(await aiOrgEnabled("unknown")).toBe(false);
+  });
+});
+
+describe("noThinking", () => {
+  it("выключает размышление у моделей, где оно включено по умолчанию", () => {
+    expect(noThinking("claude-haiku-5-5")).toEqual({ thinking: { type: "disabled" } });
+    expect(noThinking("claude-opus-5")).toEqual({ thinking: { type: "disabled" } });
+  });
+
+  it("старым моделям поле thinking не шлёт", () => {
+    for (const m of ["claude-haiku-4-5", "claude-sonnet-4-6", "claude-sonnet-5", "claude-opus-4-8"]) {
+      expect(noThinking(m)).toEqual({});
+    }
   });
 });
