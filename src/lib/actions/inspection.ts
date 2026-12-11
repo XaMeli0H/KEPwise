@@ -154,7 +154,13 @@ export async function addInspection(input: {
   // После ответа: человек у машины не ждёт рассылки.
   if (inserted?.id) {
     const inspectionId = inserted.id;
-    after(() => pushMissingAfterInspection(orgId, input.vehicleId, inspectionId));
+    // Вне запроса (тесты, скрипты) `after` кидает — обход уже записан, и рассылка не
+    // должна обрушить сохранение: ошибка уходит в лог.
+    try {
+      after(() => pushMissingAfterInspection(orgId, input.vehicleId, inspectionId));
+    } catch (e) {
+      console.error("addInspection: push after() unavailable", e);
+    }
   }
 
   await trackAction(session, "addInspection", "ok");
