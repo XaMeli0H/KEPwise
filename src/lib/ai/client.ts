@@ -51,6 +51,18 @@ const BEDROCK_BASE_MODEL_IDS: Record<string, string> = {
 
 type Env = Record<string, string | undefined>;
 
+/** Модели, которые «размышляют», если запрос об этом молчит (Haiku 5.5, Opus 5).
+ *  Размышление тратит тот же max_tokens, что и ответ, — длинный ответ чата или
+ *  отчёта обрывается. Старые модели по умолчанию не размышляют. */
+const THINKS_BY_DEFAULT = new Set(["claude-haiku-5-5", "claude-opus-5"]);
+
+/** Добавка к запросу со свободным текстом (чат, отчёт): выключить размышление там,
+ *  где оно включено по умолчанию (решение владельца №751). Для остальных — пусто:
+ *  поле `thinking` старым моделям не шлём, их запрос не меняется. */
+export function noThinking(model: string): { thinking?: { type: "disabled" } } {
+  return THINKS_BY_DEFAULT.has(model) ? { thinking: { type: "disabled" } } : {};
+}
+
 export function aiProvider(env: Env = process.env): AiProvider {
   return env.AI_PROVIDER === "bedrock" ? "bedrock" : "anthropic";
 }
