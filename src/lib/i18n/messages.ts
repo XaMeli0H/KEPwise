@@ -6,6 +6,7 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    dashAttnMissing: "Fehlt im Fahrzeug",
     huPushMany: "HU/TÜV: {count} Fahrzeuge – bald fällig oder abgelaufen",
     huPushExpiredOne: "{plate}: HU/TÜV abgelaufen ({date})",
     huPushOne: "{plate}: HU/TÜV bis {date} – noch {days} Tage",
@@ -7974,6 +7975,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "FIN",
   },
   ru: {
+    dashAttnMissing: "Нет в машине",
     huPushMany: "Техосмотр (HU/TÜV): {count} машин(ы) — скоро или истёк",
     huPushExpiredOne: "{plate}: техосмотр (HU/TÜV) истёк ({date})",
     huPushOne: "{plate}: техосмотр (HU/TÜV) до {date} — осталось {days} дн.",
@@ -15942,6 +15944,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   ro: {
+    dashAttnMissing: "Lipsește din vehicul",
     huPushMany: "Inspecția tehnică (HU/TÜV): {count} vehicule – în curând sau expirată",
     huPushExpiredOne: "{plate}: inspecția tehnică (HU/TÜV) a expirat ({date})",
     huPushOne: "{plate}: inspecția tehnică (HU/TÜV) până la {date} – mai sunt {days} zile",
@@ -23910,6 +23913,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   en: {
+    dashAttnMissing: "Missing in vehicle",
     huPushMany: "HU/TÜV: {count} vehicles due soon or expired",
     huPushExpiredOne: "{plate}: HU/TÜV expired ({date})",
     huPushOne: "{plate}: HU/TÜV until {date} – {days} days left",
@@ -31878,6 +31882,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   tr: {
+    dashAttnMissing: "Araçta eksik",
     huPushMany: "Muayene (HU/TÜV): {count} araç – yakında ya da süresi doldu",
     huPushExpiredOne: "{plate}: muayene (HU/TÜV) süresi doldu ({date})",
     huPushOne: "{plate}: muayene (HU/TÜV) {date} – {days} gün kaldı",
@@ -39846,6 +39851,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   pl: {
+    dashAttnMissing: "Brak w pojeździe",
     huPushMany: "Przegląd (HU/TÜV): {count} pojazdów – wkrótce lub po terminie",
     huPushExpiredOne: "{plate}: przegląd (HU/TÜV) wygasł ({date})",
     huPushOne: "{plate}: przegląd (HU/TÜV) do {date} – zostało {days} dni",

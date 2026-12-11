@@ -17,6 +17,7 @@ export type AttentionGroupId =
   | "missingReg"
   | "inspection"
   | "extinguisher"
+  | "missingItems"
   | "damage"
   | "policies"
   | "tasks";
@@ -78,6 +79,8 @@ const SPECS: Spec[] = [
   { id: "inspection", section: "fleet", right: (r) => r.fleet, match: (r) => r.category === "inspection" && r.key.startsWith("inspection-"), labelKey: "dashAttnInspection", href: "/inspection", mode: "item" },
   // Огнетушитель — своя группа: срок с наклейки, а не обход (спек).
   { id: "extinguisher", section: "fleet", right: (r) => r.fleet, match: (r) => r.category === "inspection" && r.key.startsWith("fx-"), labelKey: "dashAttnExtinguisher", href: "/inspection", mode: "item" },
+  // Нет в машине (11.12): огнетушитель, сетка, папка водителя не отмечены в последнем обходе.
+  { id: "missingItems", section: "fleet", right: (r) => r.fleet, match: (r) => r.category === "inspection" && r.key.startsWith("miss:"), labelKey: "dashAttnMissing", href: "/inspection", mode: "item" },
   { id: "damage", section: "fleet", right: (r) => r.fleet && r.inspection, match: (r) => r.category === "damage", labelKey: "dashAttnDamage", mode: "item", hiddenKey: "dashHiddenDamage" },
   { id: "policies", section: "fleet", right: (r) => r.fleet && r.insurance, match: (r) => r.category === "insurance", labelKey: "dashAttnPolicies", href: "/insurance", mode: "item", hiddenKey: "dashHiddenPolicies" },
   { id: "tasks", section: "fleet", right: (r) => r.fleet, match: (r) => r.category === "task", labelKey: "dashAttnTasks", mode: "item" },
@@ -111,13 +114,27 @@ function vehicleDocNote(r: Reminder, locale: Locale): string {
   return [kind, r.detailDate ? dayMonth(r.detailDate, locale) : ""].filter(Boolean).join(" ");
 }
 
+/** «огнетушитель, папка водителя» — без «Нет в машине:», оно уже в подписи группы. */
+function missingItemsNote(r: Reminder, locale: Locale): string {
+  const items = r.detailParams?.items;
+  const keys = items && typeof items === "object" && "keys" in items ? items.keys : [];
+  // Первая вещь начинает фразу после «·» — с заглавной, остальные посреди фразы —
+  // со строчной (как missingItemsText); в немецком существительные всегда с заглавной.
+  return keys
+    .map((k, i) => {
+      const s = t(locale, k);
+      return i === 0 || locale === "de" ? s : s.charAt(0).toLocaleLowerCase(locale) + s.slice(1);
+    })
+    .join(", ");
+}
+
 /** Ссылка без query и якоря: два больничных одного человека — один объект. */
 function baseHref(href: string): string {
   return href.split(/[?#]/)[0];
 }
 
 /** Группы, где заголовок строки ленты — машина («госномер · марка модель»). */
-const VEHICLE_TITLE_GROUPS = new Set<AttentionGroupId>(["inspection", "extinguisher", "damage", "policies"]);
+const VEHICLE_TITLE_GROUPS = new Set<AttentionGroupId>(["inspection", "extinguisher", "missingItems", "damage", "policies"]);
 
 const sevOf = (list: Reminder[]): "red" | "yellow" => (list.some((r) => r.severity === "red") ? "red" : "yellow");
 const redFirst = (a: Reminder, b: Reminder) => Number(b.severity === "red") - Number(a.severity === "red");
@@ -184,6 +201,7 @@ function buildGroup(spec: Spec, list: Reminder[], locale: Locale): AttentionGrou
   // Больничный без скана: заголовок ленты «Нет больничного листа — Имя, с 29.09.2026»
   // повторял название группы — на дашборде имя и «с 29.09» (прогон 05.10).
   const sick = spec.id === "sickNote";
+  const missing = spec.id === "missingItems";
   // Строки о машине — «B-KEP 1002 · Ford Transit»; на дашборде хватает номера (как у
   // документов): с маркой строка полисов занимала восемь строк карточки (прогон 05.10).
   // Задачи — нет: без машины их заголовок — свободный текст.
@@ -193,6 +211,8 @@ function buildGroup(spec: Spec, list: Reminder[], locale: Locale): AttentionGrou
     const key = baseHref(r.href);
     const note = docs
       ? vehicleDocNote(r, locale)
+      : missing
+        ? missingItemsNote(r, locale)
       : sick
         ? r.titleDate
           ? tFormat(locale, "dashAttnSickSince", { date: dayMonth(r.titleDate, locale) })
