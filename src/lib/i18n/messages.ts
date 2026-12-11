@@ -6,6 +6,7 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    whatsNew6: "Fahrzeugkarte: Die Felder „Ø Verbrauch“ und „Ø AdBlue-Verbrauch“ gibt es nicht mehr, auch nicht in der Excel-Datei. Bei älteren Fahrzeugen bleibt der eingetragene Wert erhalten, der Tankaudit rechnet weiter damit. Einen eigenen Normverbrauch kannst du an der Tankkarte hinterlegen.",
     whatsNew5: "Fuhrpark: Fehlt nach der Abfahrtkontrolle etwas im Fahrzeug, steht es jetzt auch in der Fuhrpark-Übersicht unter „Handlungsbedarf“. Die Haken „Ausrüstung“ in der Fahrzeugkarte und die Ausrüstungsspalten in der Excel-Datei gibt es nicht mehr – was im Fahrzeug ist, zeigt nur die Abfahrtkontrolle.",
     dashAttnMissing: "Fehlt im Fahrzeug",
     huPushMany: "HU/TÜV: {count} Fahrzeuge – bald fällig oder abgelaufen",
@@ -7976,6 +7977,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "FIN",
   },
   ru: {
+    whatsNew6: "Карточка машины: полей «Ср. расход» и «Ср. расход AdBlue» больше нет, в Excel-файле — тоже. У старых машин вписанное число остаётся, и аудит топлива по нему считает. Свою норму расхода можно задать у топливной карты.",
     whatsNew5: "Автопарк: если после Abfahrtkontrolle чего-то нет в машине, это теперь видно и в обзоре автопарка, в блоке «Требует внимания». Галочек «Оснащение» в карточке машины и колонок оснащения в Excel-файле больше нет — что в машине есть, показывает только Abfahrtkontrolle.",
     dashAttnMissing: "Нет в машине",
     huPushMany: "Техосмотр (HU/TÜV): {count} машин(ы) — скоро или истёк",
@@ -15946,6 +15948,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   ro: {
+    whatsNew6: "Fișa mașinii: câmpurile „Consum mediu” și „Consum mediu AdBlue” nu mai există, nici în fișierul Excel. La mașinile mai vechi valoarea introdusă rămâne, iar auditul de combustibil calculează în continuare cu ea. O normă proprie poți seta la cardul de combustibil.",
     whatsNew5: "Parc auto: dacă după Abfahrtkontrolle lipsește ceva din mașină, se vede acum și în prezentarea parcului auto, la „Necesită atenție”. Bifele „Echipament” din fișa mașinii și coloanele de echipament din fișierul Excel nu mai există – ce e în mașină arată doar Abfahrtkontrolle.",
     dashAttnMissing: "Lipsește din vehicul",
     huPushMany: "Inspecția tehnică (HU/TÜV): {count} vehicule – în curând sau expirată",
@@ -23916,6 +23919,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   en: {
+    whatsNew6: "Vehicle card: the “Avg. consumption” and “Avg. AdBlue consumption” fields are gone, in the Excel file too. Older vehicles keep the value already entered, and the fuel audit still uses it. You can set your own norm on the fuel card.",
     whatsNew5: "Fleet: if something is missing from the vehicle after the Abfahrtkontrolle, it now also shows in the fleet overview under “Needs attention”. The “Equipment” ticks in the vehicle card and the equipment columns in the Excel file are gone – what is in the vehicle is shown only by the Abfahrtkontrolle.",
     dashAttnMissing: "Missing in vehicle",
     huPushMany: "HU/TÜV: {count} vehicles due soon or expired",
@@ -31886,6 +31890,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   tr: {
+    whatsNew6: "Araç kartı: „Ort. Tüketim“ ve „Ort. AdBlue tüketimi“ alanları kaldırıldı, Excel dosyasında da yok. Eski araçlarda girilmiş değer kalır ve yakıt denetimi onunla hesaplamaya devam eder. Kendi normunu yakıt kartında belirleyebilirsin.",
     whatsNew5: "Filo: Abfahrtkontrolle sonrası araçta bir şey eksikse, artık filo özetinde „Dikkat gerekiyor“ altında da görünür. Araç kartındaki „Donanım“ işaretleri ve Excel dosyasındaki donanım sütunları kaldırıldı – araçta ne olduğunu yalnızca Abfahrtkontrolle gösterir.",
     dashAttnMissing: "Araçta eksik",
     huPushMany: "Muayene (HU/TÜV): {count} araç – yakında ya da süresi doldu",
@@ -39856,6 +39861,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   pl: {
+    whatsNew6: "Karta pojazdu: pól „Śr. zużycie” i „Śr. zużycie AdBlue” już nie ma, w pliku Excel też. W starszych pojazdach wpisana wartość zostaje, a audyt paliwa nadal z niej liczy. Własną normę możesz ustawić na karcie paliwowej.",
     whatsNew5: "Flota: jeśli po Abfahrtkontrolle czegoś brakuje w pojeździe, widać to teraz także w przeglądzie floty, w bloku „Wymaga uwagi”. Znaczników „Wyposażenie” w karcie pojazdu i kolumn wyposażenia w pliku Excel już nie ma – co jest w pojeździe, pokazuje tylko Abfahrtkontrolle.",
     dashAttnMissing: "Brak w pojeździe",
     huPushMany: "Przegląd (HU/TÜV): {count} pojazdów – wkrótce lub po terminie",

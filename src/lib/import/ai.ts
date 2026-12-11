@@ -69,14 +69,13 @@ const TOOL: Anthropic.Tool = {
             fuel_type: { type: "string", enum: ["diesel", "petrol", "electric"] },
             year: { type: "integer" },
             current_odometer: { type: "number" },
-            avg_fuel_consumption: { type: "number", description: "L/100km rated" },
             warranty_until: { type: "string", description: "YYYY-MM-DD, dealer warranty until" },
             trim: { type: "string", description: "trim / generation / facelift, e.g. L2H2" },
             tuv_until: { type: "string", description: "TÜV/HU valid until, YYYY-MM-DD" },
             driver_ref: { type: "string", description: "Assigned driver name or code" },
             tour_number: { type: "string", description: "Tour/route number" },
             // Ёмкости и нормы по продуктам (157: adblue_tank_liters, battery_kwh,
-            // avg_kwh_consumption, avg_adblue_consumption) сюда намеренно не идут —
+            // avg_kwh_consumption) сюда намеренно не идут —
             // как и tank_liters выше, это паспортные данные машины, для которых у
             // произвольного файла нет надёжного источника; их заполняет только
             // шаблонный импорт (template-schema.ts) или карточка.
@@ -171,7 +170,7 @@ const TOOL: Anthropic.Tool = {
 function systemPrompt(): string {
   return `You ingest messy fleet/logistics files for a German delivery company. Files may contain SEVERAL data sets at once (Excel sheets are marked "# Sheet: <name>"). Map every sheet/section to the matching entity array:
 
-- vehicles: fleet_number, plate_number, vin, make, model, vehicle_class (N1/N2/N3/M1; vans ≤3.5t usually N1), fuel_type, year, current_odometer (km), avg_fuel_consumption (L/100km), warranty_until, tuv_until (TÜV/HU/ITP date), driver_ref (assigned driver), tour_number.
+- vehicles: fleet_number, plate_number, vin, make, model, vehicle_class (N1/N2/N3/M1; vans ≤3.5t usually N1), fuel_type, year, current_odometer (km), warranty_until, tuv_until (TÜV/HU/ITP date), driver_ref (assigned driver), tour_number.
 - employees/drivers: full_name, employee_code, phone, email, employed_since, employment_type (unbefristet/nedeterminat → unknown unless hours stated; Vollzeit → full_time; Teilzeit → part_time; Minijob → mini_job), licence_categories (EU classes like B, C1E), licence_country (ISO-2), children_count, vehicle_ref; Personalfragebogen fields when present: address (one cell) or address_street/address_postal_code/address_city, birth_date, birth_name, birth_place, gender (m/w/d), nationality (ISO-2), weekly_hours, probation, probation_months, other_employment, other_employment_marginal.
 - leaves: employee_ref, starts_on, ends_on, leave_type (annual/vacation → vacation; unbezahlt/unpaid → unpaid; else other), note (put approver etc. here).
 - damages: body damage records. Map the free-text location to the van sketch catalog — pick the best view and zone_id EXACTLY from:
@@ -243,7 +242,6 @@ function normalize(raw: Record<string, unknown>): AnalyzeResult {
     fuel_type: pick(r.fuel_type, FUEL_TYPES),
     year: num(r.year),
     current_odometer: num(r.current_odometer),
-    avg_fuel_consumption: num(r.avg_fuel_consumption),
     warranty_until: dateStr(r.warranty_until),
     trim: str(r.trim),
     tuv_until: dateStr(r.tuv_until),

@@ -291,7 +291,7 @@ export async function exportRows(
         await supabase
           .from("vehicles")
           .select(
-            "id, plate_number, make, model, trim, year, vin, tank_liters, adblue_tank_liters, battery_kwh, vehicle_class, fuel_type, current_odometer, last_service_odometer, service_interval_km, avg_fuel_consumption, avg_kwh_consumption, avg_adblue_consumption, status, assigned_employee_id, postal_code, in_fleet_since",
+            "id, plate_number, make, model, trim, year, vin, tank_liters, adblue_tank_liters, battery_kwh, vehicle_class, fuel_type, current_odometer, last_service_odometer, service_interval_km, avg_kwh_consumption, status, assigned_employee_id, postal_code, in_fleet_since",
           )
           .eq("organization_id", orgId)
           .eq("is_archived", false)
@@ -413,9 +413,7 @@ export async function exportRows(
         current_odometer: v.current_odometer,
         last_service_odometer: v.last_service_odometer,
         service_interval_km: v.service_interval_km,
-        avg_fuel_consumption: v.avg_fuel_consumption,
         avg_kwh_consumption: v.avg_kwh_consumption,
-        avg_adblue_consumption: v.avg_adblue_consumption,
         status: v.status,
         driver_ref: v.assigned_employee_id ? nameById.get(v.assigned_employee_id) : null,
         tour_number: v.assigned_employee_id ? tourByEmployee.get(v.assigned_employee_id) : null,

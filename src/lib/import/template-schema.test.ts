@@ -209,6 +209,8 @@ const NOT_IN_TEMPLATE: Record<string, string[]> = {
     "geo_zone", "equipment_custom", "replacement_suggested_vehicle_id", // не для Excel
     "warranty_expires_at", "warranty_dealer_name", // гарантия — документ типа warranty (123); в файле warranty_until пишет документ
     "has_scanner", // сканер — у водителя (онбординг), из формы и файла убран (12.09)
+    // Нормы расхода топлива и AdBlue — из формы и файла убраны (решение владельца №786).
+    "avg_fuel_consumption", "avg_adblue_consumption",
     // Оснащение — из формы и файла убрано (решение владельца 11.12): что в машине
     // есть, показывает только обход (Abfahrtkontrolle).
     "has_fire_extinguisher",

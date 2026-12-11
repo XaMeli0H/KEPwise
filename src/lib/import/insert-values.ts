@@ -126,9 +126,7 @@ export function vehicleValues(orgId: string, r: VehicleCandidate, fleet: string)
   // Статус: если в файле не сказано — «активна». Умолчание схемы («на базе»)
   // здесь неверно: машины заводят файлом, чтобы они сразу поехали.
   out.status = r.status ?? "active";
-  put(out, "avg_fuel_consumption", r.avg_fuel_consumption);
   put(out, "avg_kwh_consumption", r.avg_kwh_consumption);
-  put(out, "avg_adblue_consumption", r.avg_adblue_consumption);
   put(out, "postal_code", r.postal_code);
   put(out, "in_fleet_since", r.in_fleet_since);
   put(out, "trim", r.trim);

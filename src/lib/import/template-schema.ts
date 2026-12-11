@@ -296,11 +296,9 @@ const VEHICLE_COLUMNS: TemplateColumn[] = [
   { key: "current_odometer", labelKey: "odometer", type: "number", width: 14 },
   { key: "last_service_odometer", labelKey: "lastServiceKm", type: "number", width: 16 },
   { key: "service_interval_km", labelKey: "serviceInterval", type: "number", width: 16 },
-  { key: "avg_fuel_consumption", labelKey: "avgConsumption", type: "number", width: 16 },
-  // Нормы и ёмкости по продуктам (157): у электро и AdBlue свой бак и своя
-  // норма — одна колонка на дизель молчала бы для них по построению.
+  // Нормы и ёмкости по продуктам (157). Нормы топлива и AdBlue из файла убраны
+  // (решение владельца №786, 11.12) — как и из карточки машины.
   { key: "avg_kwh_consumption", labelKey: "avgKwhConsumption", type: "number", width: 18 },
-  { key: "avg_adblue_consumption", labelKey: "avgAdblueConsumption", type: "number", width: 20 },
   { key: "tank_liters", labelKey: "tankLiters", type: "number", width: 12 },
   { key: "adblue_tank_liters", labelKey: "adblueTankLiters", type: "number", width: 14 },
   { key: "battery_kwh", labelKey: "batteryKwh", type: "number", width: 16 },

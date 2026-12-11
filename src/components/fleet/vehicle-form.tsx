@@ -2,7 +2,6 @@
 
 import { useBackdropDismiss } from "@/lib/hooks/use-backdrop-dismiss";
 import { useState } from "react";
-import { fuelUnitKeys } from "@/lib/fuel/units";
 import { createPortal } from "react-dom";
 import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
 import { useLeave } from "@/components/layout/use-leave";
@@ -127,9 +126,9 @@ export function VehicleForm({
       // (событие в истории); форма шлёт прежний, сервер его всё равно не пишет.
       status: (vehicle ? vehicle.status : String(formData.get("status"))) as VehicleFormInput["status"],
       fuel_type: String(formData.get("fuel_type") || "diesel") as VehicleFuelType,
-      avg_fuel_consumption: formData.get("avg_fuel_consumption")
-        ? Number(formData.get("avg_fuel_consumption"))
-        : null,
+      // Средний расход топлива и AdBlue из формы и Excel убраны (решение владельца
+      // №786, 11.12). Ключи не шлём вовсе: сохранение не стирает уже введённую норму,
+      // по ней аудит топлива и реестр карт ещё считают перерасход.
       // Объём бака: у электро поля нет, и ключ не шлём — выбор модели сам
       // переключает топливо, скрытое поле не должно стирать объём. У остальных
       // пустое поле — честное «стёрли».
@@ -142,15 +141,10 @@ export function VehicleForm({
       avg_kwh_consumption: formData.get("avg_kwh_consumption")
         ? Number(formData.get("avg_kwh_consumption"))
         : null,
-      // Бак AdBlue из формы убран (решение владельца 12.10): ключ не шлём вовсе,
-      // чтобы сохранение не обнуляло уже введённое — оно ещё нужно аудиту.
-      avg_adblue_consumption: formData.get("avg_adblue_consumption")
-        ? Number(formData.get("avg_adblue_consumption"))
-        : null,
       assigned_employee_id: String(formData.get("assigned_employee_id") || "") || null,
       // Оснащение из формы убрано (решение владельца 11.12): что в машине есть,
       // показывает обход (Abfahrtkontrolle). Ключи has_* не шлём вовсе, чтобы
-      // сохранение не обнуляло старые значения (импорт и выгрузка их ещё знают).
+      // сохранение не обнуляло старые значения.
       gross_weight_kg: formData.get("gross_weight_kg") ? Number(formData.get("gross_weight_kg")) : null,
       in_fleet_since: String(formData.get("in_fleet_since") ?? "") || null,
       ownership: (String(formData.get("ownership") ?? "") || null) as VehicleFormInput["ownership"],
@@ -401,17 +395,6 @@ export function VehicleForm({
           <Label htmlFor="service_interval_km">{t("serviceInterval")}</Label>
           <Input id="service_interval_km" name="service_interval_km" type="number" min={1} defaultValue={vehicle?.service_interval_km ?? 15000} />
         </div>
-        <div>
-          {/* Единица берётся по типу топлива, а не зашита литрами: у электро
-              расход меряется в кВт·ч, и подпись «л/100км» заставляла вписывать
-              литры в электромашину — дальше это число разошлось бы с топливными
-              картами, где единица уже считается по типу. Подпись меняется сразу
-              при переключении типа, до сохранения. */}
-          <Label htmlFor="avg_fuel_consumption">
-            {t("avgConsumption")} ({t(fuelUnitKeys(fuel).per100)})
-          </Label>
-          <Input id="avg_fuel_consumption" name="avg_fuel_consumption" type="number" min={0} step="0.1" defaultValue={vehicle?.avg_fuel_consumption ?? ""} />
-        </div>
         {/* Объём бака: по нему KEPgeo считает литры у машин, которые отдают по шине
             только проценты (Sprinter, Transit, Citan). Вводится один раз — здесь;
             в KEPgeo приезжает сам. У электро «бак» — батарея, поля ниже. */}
@@ -434,9 +417,8 @@ export function VehicleForm({
             <p className="mt-1 text-xs text-muted-foreground">{t("tankLitersHint")}</p>
           </div>
         )}
-        {/* Ёмкость и норма по продукту (157): у электро свой бак — батарея, у
-            дизеля рядом с топливом идёт ещё норма AdBlue. Бак AdBlue из формы
-            убран 12.10: колонка и её значения живут дальше (импорт, аудит). */}
+        {/* Ёмкость и норма по продукту (157): у электро свой бак — батарея.
+            Бак AdBlue убран 12.10, нормы топлива и AdBlue — 11.12 (№786). */}
         {fuel === "electric" && (
           <div className="grid grid-cols-2 gap-3">
             <div>
@@ -447,12 +429,6 @@ export function VehicleForm({
               <Label htmlFor="avg_kwh_consumption">{t("avgKwhConsumption")}</Label>
               <Input id="avg_kwh_consumption" name="avg_kwh_consumption" type="number" min={0} step="0.1" defaultValue={vehicle?.avg_kwh_consumption ?? ""} />
             </div>
-          </div>
-        )}
-        {fuel === "diesel" && (
-          <div>
-            <Label htmlFor="avg_adblue_consumption">{t("avgAdblueConsumption")}</Label>
-            <Input id="avg_adblue_consumption" name="avg_adblue_consumption" type="number" min={0} step="0.1" defaultValue={vehicle?.avg_adblue_consumption ?? ""} />
           </div>
         )}
         <div>

@@ -72,9 +72,7 @@ export type VehicleCandidate = Dup & {
   fuel_type?: VehicleFuelType;
   year?: number;
   current_odometer?: number;
-  avg_fuel_consumption?: number;
   avg_kwh_consumption?: number;
-  avg_adblue_consumption?: number;
   warranty_until?: string; // YYYY-MM-DD → vehicle_documents (warranty)
   trim?: string; // исполнение
   tuv_until?: string; // YYYY-MM-DD → vehicle_documents (tuv_hu)

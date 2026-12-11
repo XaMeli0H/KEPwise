@@ -139,9 +139,9 @@ describe("имена колонок патча — из базы, а не из �
         "extra_km",
       ],
       vehicles: [
-        "make", "model", "year", "vin", "avg_fuel_consumption",
-        // Нормы по продуктам (157): та же клеточка семантики, что у avg_fuel_consumption.
-        "avg_kwh_consumption", "avg_adblue_consumption",
+        "make", "model", "year", "vin",
+        // Норма электро (157); нормы топлива и AdBlue в файле больше нет (№786).
+        "avg_kwh_consumption",
         "postal_code",
       ],
       cards: ["valid_until", "consumption_norm", "monthly_limit_liters", "note"],

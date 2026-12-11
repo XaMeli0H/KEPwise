@@ -71,6 +71,7 @@ export type VehicleFormInput = {
   service_interval_km: number;
   status: VehicleStatus;
   fuel_type: VehicleFuelType;
+  /** Норма расхода: форма машины её больше не шлёт (№786, 11.12); ключа нет — колонка не трогается. */
   avg_fuel_consumption?: number | null;
   /**
    * Объём топливного бака, л. `undefined` — «не трогать» (у электро форма ключ не
